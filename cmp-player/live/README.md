@@ -53,6 +53,8 @@ that only one slide has fades in or out. A graph refract morphs itself (a magic 
 
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
 
+![Deck 7→8 at 0, 0.2 and 0.3 s and settled: live mode (top), the edited variant with --live (bottom)](docs/graph-glide.png)
+
 ## Not yet
 
 - A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
