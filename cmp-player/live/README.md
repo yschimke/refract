@@ -49,6 +49,45 @@ so an edit animates in too.
   would be the authored way to say two elements are one.
 - Notes, the presenter view and the overview belong to the main player only.
 
+## Variant: the transition written into the document
+
+A second way to get there, also experimental and also opt-in: no composition, and no transition in
+the player. `EditedTransition.kt` takes the two compiled slides of a change (`refract.py <deck>`,
+no `--transitions`) and has rc-players' edit library (`rc-player-edit`, `combineAsStates`) write
+one document holding both as the two branches of a `StateLayout`: the second slide's ids moved
+clear of the first's, definitions both carry kept once, and every text or image the two show
+exactly once given one animation id, so it moves rather than fades. The player opens that
+document on the slide being left, the host sets its named state (`USER:refractSlide`) to 1, and
+the player animates the `StateLayout` to the slide reached. Back is the same with the slides
+swapped; nothing in it is specific to direction.
+
+```bash
+cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/deck"
+```
+
+`EditedTransitionRenderTest` plays every change of both example decks, forwards and back, to
+`live/build/live-render/<deck>/edited/`. Three of the deck's, each strip at 0.1 s steps (the host
+switches after the first):
+
+![Edited transitions: 3→4, 5→4 and 12→13](docs/edited-transitions.png)
+
+What it shows so far:
+
+- Every change opens on the slide it leaves and animates: 24 in the deck, 16 in the tutorial.
+- It cross-fades. No element moved in either deck: `combineAsStates` matches only a text or image
+  that appears exactly once on both slides, and refract's slides share none (titles differ,
+  bullets are inline text runs).
+- The slide reached loses its bitmaps (12→13 above: the logo's frame stays, the image doesn't
+  draw; the title slide's text is a bitmap and goes too). Six of the deck's 24 changes end without
+  them. That looks like `combineAsStates` and the second document's bitmaps; to be fixed there.
+- Combining is heavy for a slide with a large bitmap: about 4 s and 1 GB of heap for the
+  1.4 MB title slide (the render test runs with a 2 GB heap).
+- `selfPlaying()` rewrites the state into refract's own clock switch
+  (`min(floor(animTime * 6), 1)`), so the document would change by itself in any player, with no
+  host. RcComposePlayer does not advance that yet — a `StateLayout` whose index is a float
+  expression over the animation clock is not re-evaluated frame by frame, and refract's own
+  `--transitions` crossfades stall the same way there — so the host-driven form is the default.
+
 ## Running it
 
 It needs an rc-players build with `RcVersionTransition`

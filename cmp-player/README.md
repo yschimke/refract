@@ -50,5 +50,7 @@ Slide transitions are refract's own: each slide is built with its entrance (`--t
 ## Experimental: live mode
 
 [`live/`](live/README.md) tries another way to play a deck: composing it with rc-players' Compose
-creation API, so that a slide change is a recomposition the player animates, forwards and back.
+creation API, so that a slide change is a recomposition the player animates, forwards and back;
+and a variant where rc-players' edit library writes each change into one document from the two
+compiled slides.
 It is opt-in (`-Prefract.live`), needs an unreleased rc-players, and nothing above depends on it.
