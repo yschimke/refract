@@ -1,0 +1,18 @@
+[versions]
+kotlin = "2.5.0"
+# rc-players' Compose UI is 1.12.2; the Compose plugin and its desktop runtime match it.
+compose = "1.12.2"
+# rc-players: the Compose Multiplatform Remote Compose player (RcComposePlayer).
+rc-players = "4.11.0"
+kotlinx-serialization = "1.13.0"
+kotlinx-coroutines = "1.11.0"
+
+[libraries]
+rc-player-compose = { module = "ee.schimke.composeai:rc-player-compose", version.ref = "rc-players" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.compose", version.ref = "compose" }
