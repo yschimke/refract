@@ -46,3 +46,9 @@ Needs a JDK 21. The deck folder, its `out/`, or a single `.rc` all work as the a
 
 Slide transitions are refract's own: each slide is built with its entrance (`--transitions`,
 `:: same`, push, graph morph) baked into its document, so this player only swaps documents.
+
+## Experimental: live mode
+
+[`live/`](live/README.md) tries another way to play a deck: composing it with rc-players' Compose
+creation API, so that a slide change is a recomposition the player animates, forwards and back.
+It is opt-in (`-Prefract.live`), needs an unreleased rc-players, and nothing above depends on it.

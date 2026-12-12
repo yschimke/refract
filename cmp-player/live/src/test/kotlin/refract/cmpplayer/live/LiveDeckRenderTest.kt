@@ -1,0 +1,141 @@
+package refract.cmpplayer.live
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
+import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
+import ee.schimke.composeai.rccreation.compose.modifier.LocalKeyedComponentIds
+import ee.schimke.composeai.rcplayer.compose.ExperimentalRcPlayerApi
+import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
+import ee.schimke.composeai.rcplayer.compose.RcLiveDocument
+import ee.schimke.composeai.rcplayer.compose.RcPlayerTheme
+import ee.schimke.composeai.rcplayer.compose.RcVersionTransition
+import ee.schimke.composeai.rcplayer.editstream.RcChangeset
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.Surface
+
+/**
+ * The example deck in live mode, without a window: each slide composed by [LiveSlide], the deck
+ * played as one live document whose versions are the slides, forward through the deck and back.
+ * Writes, under `build/live-render/<deck>/`, a strip of each slide change's frames (0–600 ms) and
+ * each slide composed live beside json2rc's own `.rc` of it, to compare.
+ *
+ * Needs the deck's component JSON: `python3 refract.py examples/deck --json`.
+ */
+@OptIn(ExperimentalRcPlayerApi::class)
+class LiveDeckRenderTest {
+  private val root = File(System.getProperty("refract.root") ?: "../..")
+  private val renderDir = File(System.getProperty("render.dir") ?: "build/live-render")
+
+  @Test fun deck() = render("deck")
+
+  @Test fun tutorial() = render("tutorial")
+
+  private fun render(name: String) {
+    val dir = File(root, "examples/$name")
+    if (!File(dir, "out/json").isDirectory) {
+      println("skipped: no $dir/out/json (python3 refract.py examples/$name --json)")
+      return
+    }
+    val deck = LiveDeck.load(dir)
+    val w = deck.width
+    val h = deck.height
+    val versions =
+      deck.slides.map { slide ->
+        runBlocking {
+          captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
+            CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
+          }
+        }
+      }
+    val out = File(renderDir, name).apply { mkdirs() }
+
+    // Each slide, live beside json2rc's compile of the same JSON.
+    versions.forEachIndexed { i, bytes ->
+      val compiled = File(dir, "out/" + deck.deck.slides[i].file).takeIf { it.isFile }?.readBytes()
+      val pair = listOfNotNull(still(bytes, w, h), compiled?.let { still(it, w, h) })
+      strip(pair, w, h, 0.4f, File(out, "slide-%02d.png".format(i + 1)))
+    }
+
+    val path = versions.indices.toList() + versions.indices.reversed().drop(1)
+    val live = RcLiveDocument(versions[path.first()])
+    val scene =
+      ImageComposeScene(w, h, Density(1f)) {
+        LiveFrame(w, h, Modifier.fillMaxSize()) {
+          RcComposePlayer(
+            live,
+            RcVersionTransition(durationMillis = 600),
+            Modifier.fillMaxSize(),
+            theme = RcPlayerTheme.Light,
+          )
+        }
+      }
+    var t = 0L
+    fun frame(): Image = scene.render(t).also { t += 16_666_667L }
+    var moved = 0
+    try {
+      repeat(30) { frame() }
+      for (step in 1 until path.size) {
+        val from = path[step - 1]
+        val to = path[step]
+        live.applyChangeset(RcChangeset.derive(versions[from], versions[to]))
+        val frames = ArrayList<Image>()
+        for (f in 0..48) {
+          val image = frame()
+          if (f % 6 == 0) frames += image
+        }
+        if (!same(frames[1], frames.last())) moved++
+        strip(frames, w, h, 0.2f, File(out, "%02d-%02d.png".format(from + 1, to + 1)))
+      }
+    } finally {
+      scene.close()
+    }
+    assertTrue(moved > 0, "$name: no slide change animated")
+    println("$name: ${path.size - 1} slide changes, $moved animated; strips in $out")
+  }
+
+  private fun still(document: ByteArray, w: Int, h: Int): Image {
+    val scene =
+      ImageComposeScene(w, h, Density(1f)) {
+        LiveFrame(w, h, Modifier.fillMaxSize()) {
+          RcComposePlayer(document, Modifier.fillMaxSize(), theme = RcPlayerTheme.Light)
+        }
+      }
+    return try {
+      var image = scene.render(0)
+      for (i in 1..20) image = scene.render(i * 50_000_000L)
+      image
+    } finally {
+      scene.close()
+    }
+  }
+
+  private fun same(a: Image, b: Image): Boolean =
+    a.encodeToData(EncodedImageFormat.PNG)!!.bytes.contentEquals(
+      b.encodeToData(EncodedImageFormat.PNG)!!.bytes
+    )
+
+  private fun strip(frames: List<Image>, width: Int, height: Int, scale: Float, file: File) {
+    val w = (width * scale).toInt()
+    val h = (height * scale).toInt()
+    val surface = Surface.makeRasterN32Premul(w * frames.size + 4 * (frames.size - 1), h)
+    val canvas = surface.canvas
+    canvas.clear(0xFFFFFFFF.toInt())
+    frames.forEachIndexed { i, image ->
+      canvas.save()
+      canvas.translate(i * (w + 4f), 0f)
+      canvas.scale(scale, scale)
+      canvas.drawImage(image, 0f, 0f)
+      canvas.restore()
+    }
+    file.writeBytes(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes)
+  }
+}

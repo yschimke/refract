@@ -1,0 +1,75 @@
+# live — an experimental live mode (opt-in)
+
+**An experiment, not part of the player.** Nothing else in `cmp-player` depends on it, and a plain
+build leaves it out; it is included only with `-Prefract.live`. It may well not be how refract
+should do this — it is here to try the idea out.
+
+## The idea
+
+refract bakes each slide transition into the slide's own document: the incoming slide carries the
+previous one and a crossfade, a push, or a `:: same` identity morph between them. That is why its
+decks only animate forwards.
+
+Live mode builds no `.rc` files. It composes the deck itself with rc-players' **Compose creation
+API**: the whole deck is one composition, and the slide shown is a state of it. Changing slides is
+a recomposition. `rcDocumentStream` sends it to the player as a changeset, and `RcStreamPlayer`
+animates it with an `RcVersionTransition`:
+
+- elements both slides have **morph** from where they were to where they are;
+- the rest **fade through** (the new slide fades in over the first half, the old one fades out
+  under it over the second);
+- going **back** animates as well as going forward, because a transition is worked out from the
+  two versions alone and nothing is written per transition.
+
+An element is the same on two slides when its identity matches: a text by its value, a canvas
+(a bullet's dot) by what it draws, the n-th equal element on one slide with the n-th on the other.
+Each takes an explicit component id from that identity (see `LiveSlide.kt`). Containers match by
+their place in the tree.
+
+What is composed is refract's own component JSON: the input `refract.py --json` writes to
+`out/json/` and json2rc compiles. Rebuilding the deck while it plays recomposes the slide shown,
+so an edit animates in too.
+
+![Each example-deck slide composed live (left) beside json2rc's compile of the same JSON (right)](docs/live-vs-compiled.png)
+
+![Slide changes, 0–600 ms: deck 3→4, 4→5, 5→4 (back), tutorial 1→2, 3→4](docs/transitions.png)
+
+## Not yet
+
+- Shaders (the animated background), bitmaps (images and the paths that clip them) and graphs:
+  each keeps its space but draws nothing.
+- `alignByBaseline` and anything else in the JSON that `LiveSlide` does not recognise.
+- Titles that change wording fade rather than morph. Identity is by value; refract's `:: same`
+  would be the authored way to say two elements are one.
+- Notes, the presenter view and the overview belong to the main player only.
+
+## Running it
+
+It needs an rc-players build with `RcVersionTransition`
+([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148), not yet released).
+Publish a snapshot from an rc-players checkout of that branch:
+
+```bash
+cd rc-players && ./gradlew :rc-player-trace:publishToMavenLocal :rc-player-protocol:publishToMavenLocal \
+  :rc-player-runtime:publishToMavenLocal :rc-player-edit:publishToMavenLocal \
+  :rc-player-edit-stream:publishToMavenLocal :rc-player-compose:publishToMavenLocal \
+  :rc-creation-writer:publishToMavenLocal :rc-creation-expression:publishToMavenLocal \
+  :rc-creation-compose:publishToMavenLocal :rc-creation-bridge:publishToMavenLocal
+```
+
+Build the deck's JSON, then play it:
+
+```bash
+python3 refract.py examples/deck --json
+```
+
+```bash
+cd cmp-player && ./gradlew -Prefract.live :live:run --args="../examples/deck"
+```
+
+`→` / space forward, `←` back, `Home` / `End`, `T` switches the transition off and on, `Q` quits.
+`-Prefract.rcPlayersVersion=…` picks another rc-players version (default `4.11.1-SNAPSHOT`).
+
+`./gradlew -Prefract.live :live:test` renders both example decks headlessly to
+`live/build/live-render/<deck>/`: each slide beside its compiled `.rc`, and a strip of every slide
+change, forward through the deck and back.
