@@ -44,6 +44,10 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteTextAlign
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteBlurEffect
 import ee.schimke.composeai.rccreation.compose.modifier.graphicsLayer
 import ee.schimke.composeai.rccreation.compose.path.RemotePath
+import ee.schimke.composeai.rccreation.compose.shaders.RemoteRuntimeShader
+import ee.schimke.composeai.rccreation.compose.shaders.RemoteShader
+import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -63,9 +67,9 @@ import kotlinx.serialization.json.floatOrNull
  * moving between them is a recomposition the player can animate.
  *
  * What is composed is the JSON's own tree: boxes, rows, columns and flows, their modifiers, text,
- * and canvases' shapes, lines, paths and anchored text, which draw refract's graphs. **Not yet**:
- * shaders and bitmaps (images and their clip paths) — each leaves its own space empty, so the
- * slide keeps its layout.
+ * and canvases' shapes, lines, paths, anchored text and AGSL shaders, which draw refract's graphs
+ * and its animated backgrounds. **Not yet**: bitmaps (images and their clip paths) — each leaves
+ * its own space empty, so the slide keeps its layout.
  *
  * Identity is what makes a slide change a morph rather than a cut. A text is the same element on
  * two slides when its value is ("the third `Bullet` on both"), and a canvas when it draws the same
@@ -145,6 +149,8 @@ private fun settledCommand(entry: JsonElement, progress: Set<String>): JsonEleme
       when (value) {
         is JsonPrimitive -> settledValue(value, progress)
         is JsonArray -> JsonArray(value.map { settledModifier(it, progress) })
+        // A shader's uniforms: a transition overlay reads the transition's progress.
+        is JsonObject -> settledCommand(value, progress)
         else -> value
       }
     }
@@ -463,8 +469,11 @@ private class PaintState {
   /** A dash's on/off lengths and phase; null strokes solid. */
   var dash: FloatArray? = null
   var dashPhase = 0f
-  /** A shader paint is not composed yet: what it would fill stays empty. */
-  var shader = false
+  /**
+   * An AGSL shader, which fills in place of the colour. As in json2rc's paint, it stays until
+   * another shader replaces it.
+   */
+  var shader: RemoteShader? = null
 
   fun apply(op: JsonObject) {
     // Android's `setColor` and `setAlpha`, which json2rc writes, in order: a colour replaces
@@ -485,11 +494,11 @@ private class PaintState {
     }
   }
 
-  /** The paint to draw with, or null when it would fill with a shader. */
+  /** The paint to draw with. */
   fun paint(): RemotePaint? {
-    if (shader) return null
     return RemotePaint {
       color = RemoteColor(this@PaintState.color)
+      shader = this@PaintState.shader
       style = if (stroke) RemotePaintingStyle.Stroke else RemotePaintingStyle.Fill
       strokeWidth = this@PaintState.strokeWidth.rf
       textSize = this@PaintState.textSize.rf
@@ -502,8 +511,9 @@ private class PaintState {
 }
 
 /**
- * A canvas's commands: paints, rectangles, rounded rectangles, circles, lines, paths and anchored
- * text, so refract's graphs draw. Shader paints and bitmaps are not drawn yet.
+ * A canvas's commands: paints (AGSL shaders among them), rectangles, rounded rectangles, circles,
+ * lines, paths and anchored text, so refract's graphs and backgrounds draw. Bitmaps are not drawn
+ * yet.
  */
 private fun RemoteDrawScope.draw(commands: JsonArray) {
   val state = PaintState()
@@ -514,11 +524,7 @@ private fun RemoteDrawScope.draw(commands: JsonArray) {
     val c = command as? JsonObject ?: continue
     when (c.string("type")) {
       "paint" -> {
-        if (c["shader"] != null) {
-          state.shader = true
-          continue
-        }
-        state.shader = false
+        (c["shader"] as? JsonObject)?.let { state.shader = shader(it) }
         for (op in (c["ops"] as? JsonArray).orEmpty()) (op as? JsonObject)?.let(state::apply)
       }
       "drawrect" -> {
@@ -592,6 +598,35 @@ private fun RemoteDrawScope.draw(commands: JsonArray) {
         )
       }
     }
+  }
+}
+
+/**
+ * refract's shader paint (`render.shader_canvas`): AGSL [source][JsonObject] and its float
+ * uniforms, each a number, a list of them, or `animTime`, the player's clock, which animates the
+ * shader frame by frame without recomposing. A uniform naming anything else is left out, as
+ * json2rc cannot resolve one either; null when there is no source.
+ */
+internal fun shader(spec: JsonObject): RemoteShader? {
+  val source = spec.string("agsl") ?: spec.string("sksl") ?: return null
+  val uniforms = LinkedHashMap<String, List<RemoteFloat>>()
+  for ((name, value) in (spec["uniforms"] as? JsonObject).orEmpty()) {
+    val values =
+      when (value) {
+        is JsonArray -> value.map { uniform(it) ?: return@map null }
+        else -> listOf(uniform(value))
+      }
+    if (values.isNotEmpty() && values.all { it != null }) uniforms[name] = values.filterNotNull()
+  }
+  return RemoteRuntimeShader(source, uniforms, emptyMap())
+}
+
+private fun uniform(value: JsonElement): RemoteFloat? {
+  val p = value as? JsonPrimitive ?: return null
+  p.floatOrNull?.let { return it.rf }
+  return when (p.contentOrNull?.removePrefix("$")) {
+    "animTime" -> RemoteTimeVariables.animationTime
+    else -> null
   }
 }
 
