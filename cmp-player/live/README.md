@@ -72,7 +72,7 @@ cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/de
 
 ![Edited transitions: 12→13, 9→10 self-playing, and 2→1](docs/edited-transitions.png)
 
-What it shows, on rc-players 4.12.0:
+What it shows, on rc-players 4.13.0:
 
 - Every change opens on the slide it leaves and settles on the slide it reaches, images included:
   24 in the deck, 16 in the tutorial. (Before 4.12.0 the slide reached lost its bitmaps, and
@@ -89,9 +89,11 @@ What it shows, on rc-players 4.12.0:
 
 ## Running it
 
-It uses rc-players 4.12.0 from Maven Central, the main player's version, which has
-`RcVersionTransition`
-([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148)).
+It uses rc-players from Maven Central: rc-player-compose 4.13.0, the main player's version, and
+rc-creation-bridge and rc-player-edit 4.12.0, which has `RcVersionTransition`
+([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148)). A release
+publishes only the modules that changed, so those two stay at the release that last changed
+them (`rc-live` in `gradle/libs.versions.toml`).
 
 Build the deck's JSON, then play it:
 

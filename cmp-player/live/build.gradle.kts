@@ -1,9 +1,10 @@
 // EXPERIMENTAL — refract's live mode (see README.md). Included only with -Prefract.live.
 //
 // It plays a deck's component JSON (`refract.py --json`) as one composition through rc-players'
-// creation API (`RcVersionTransition`, from rc-players 4.12.0), at the same rc-players version as
-// the main player. `-Prefract.rcPlayersVersion=…` tries another, a snapshot published to
-// mavenLocal from an rc-players checkout included.
+// creation API (`RcVersionTransition`, from rc-players 4.12.0): rc-player-compose at the main
+// player's version, rc-creation-bridge and rc-player-edit at `rc-live`, the release that
+// last published them. `-Prefract.rcPlayersVersion=…` tries another for all three, a snapshot
+// published to mavenLocal from an rc-players checkout included.
 // The Kotlin and Compose plugins are on the classpath already, at the root project's versions.
 plugins {
   id("org.jetbrains.kotlin.jvm")
@@ -14,6 +15,7 @@ plugins {
 
 val rcPlayersOverride = providers.gradleProperty("refract.rcPlayersVersion").orNull
 val rcPlayers = rcPlayersOverride ?: libs.versions.rc.players.get()
+val rcPlayersLive = rcPlayersOverride ?: libs.versions.rc.live.get()
 
 repositories {
   // Only for a version asked for by name: a stale local snapshot never shadows the release.
@@ -27,10 +29,10 @@ kotlin { jvmToolchain(21) }
 dependencies {
   // The deck outline (out/deck.json), shared with the main player.
   implementation(project(":"))
-  implementation("ee.schimke.composeai:rc-creation-bridge:$rcPlayers")
+  implementation("ee.schimke.composeai:rc-creation-bridge:$rcPlayersLive")
   implementation("ee.schimke.composeai:rc-player-compose:$rcPlayers")
   // The second variant (EditedTransition.kt): the transition written into the document.
-  implementation("ee.schimke.composeai:rc-player-edit:$rcPlayers")
+  implementation("ee.schimke.composeai:rc-player-edit:$rcPlayersLive")
   implementation(compose.desktop.currentOs)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.swing)
