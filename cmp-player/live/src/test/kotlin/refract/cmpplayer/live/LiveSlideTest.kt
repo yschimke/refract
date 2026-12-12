@@ -127,4 +127,42 @@ class LiveSlideTest {
     val tree = json("""{"type": "box", "children": [{"type": "text", "text": "a", "modifiers": [{"offset": {"x": 10}}]}]}""")
     assertEquals(tree, slideTree(json("""{"root": $tree}""")))
   }
+
+  @Test
+  fun aScrolledColumnTallerThanTheSlideStays() {
+    // _scroll_viewport: the whole body in a fillMaxWidth column, moved up past the slide's height.
+    val doc =
+      json(
+        """
+        {"header": {"width": 1600, "height": 900}, "root": [
+          {"type": "variable", "name": "__sc", "vtype": "float", "value": "animTime"},
+          {"type": "box", "modifiers": ["fillMaxWidth", {"height": 900.0}, {"clip": 0.0}], "children": [
+            {"type": "column", "modifiers": ["fillMaxWidth", {"offset": {"x": 0.0, "y": "(-1120.0) * ${'$'}__sc"}}],
+             "children": [{"type": "text", "text": "page one"}, {"type": "text", "text": "page two"}]}
+          ]}
+        ]}
+        """
+      )
+    val tree = slideTree(doc)!!
+    assertEquals(listOf("page one", "page two"), texts(tree))
+  }
+
+  @Test
+  fun aVerticalPushLeavesOnlyTheIncomingSlide() {
+    val doc =
+      json(
+        """
+        {"header": {"width": 1600, "height": 900}, "root": [
+          {"type": "variable", "name": "__pt", "vtype": "float", "value": "animTime"},
+          {"type": "box", "modifiers": ["fillMaxSize"], "children": [
+            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"y": "(0.0) + ((-900) - (0.0)) * ${'$'}__pt"}}],
+             "children": [{"type": "text", "text": "outgoing"}]},
+            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"y": "(900) + ((0.0) - (900)) * ${'$'}__pt"}}],
+             "children": [{"type": "text", "text": "incoming"}]}
+          ]}
+        ]}
+        """
+      )
+    assertEquals(listOf("incoming"), texts(slideTree(doc)!!))
+  }
 }

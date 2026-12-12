@@ -133,15 +133,24 @@ private fun settledValue(value: JsonPrimitive, progress: Set<String>): JsonPrimi
   return Expression.at(value.content) { name -> if (name in progress) 1.0 else null }?.let { JsonPrimitive(it + 0.0) } ?: value
 }
 
-/** Whether a settled [node] would show nothing: faded out, collapsed, or moved a slide away. */
+/**
+ * Whether a settled [node] would show nothing: faded out, collapsed, or moved a slide away. Only a
+ * node that fills the slide along an axis is known to have left it when moved that far along it: a
+ * push moves full-slide boxes, but a scrolling slide moves a column taller than the slide up by
+ * more than its height and its lower part still shows.
+ */
 private fun gone(node: JsonObject, width: Float, height: Float): Boolean {
+  val fills = (node["modifiers"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+  val fillsWidth = "fillMaxSize" in fills || "fillMaxWidth" in fills
+  val fillsHeight = "fillMaxSize" in fills || "fillMaxHeight" in fills
   for (entry in (node["modifiers"] as? JsonArray).orEmpty()) {
     val m = entry as? JsonObject ?: continue
     val alpha = m.float("alpha") ?: (m["graphicsLayer"] as? JsonObject)?.float("alpha")
     if (alpha != null && alpha <= 0f) return true
     if (m.float("height") == 0f || m.float("width") == 0f) return true
     val offset = m["offset"] as? JsonObject ?: continue
-    if (abs(offset.float("x") ?: 0f) >= width || abs(offset.float("y") ?: 0f) >= height) return true
+    if (fillsWidth && abs(offset.float("x") ?: 0f) >= width) return true
+    if (fillsHeight && abs(offset.float("y") ?: 0f) >= height) return true
   }
   return false
 }
