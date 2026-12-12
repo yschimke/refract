@@ -66,41 +66,32 @@ cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/de
 ```
 
 `EditedTransitionRenderTest` plays every change of both example decks, forwards and back, to
-`live/build/live-render/<deck>/edited/`. Three of the deck's, each strip at 0.1 s steps (the host
-switches after the first):
+`live/build/live-render/<deck>/edited/`, both host-switched (`NN-MM.png`) and self-playing
+(`self-NN-MM.png`). Three of the deck's, each strip at 0.1 s steps: 12→13 and 2→1 host-switched,
+9→10 switching itself:
 
-![Edited transitions: 3→4, 5→4 and 12→13](docs/edited-transitions.png)
+![Edited transitions: 12→13, 9→10 self-playing, and 2→1](docs/edited-transitions.png)
 
-What it shows so far:
+What it shows, on rc-players 4.12.0:
 
-- Every change opens on the slide it leaves and animates: 24 in the deck, 16 in the tutorial.
+- Every change opens on the slide it leaves and settles on the slide it reaches, images included:
+  24 in the deck, 16 in the tutorial. (Before 4.12.0 the slide reached lost its bitmaps, and
+  combining a slide with a large image took seconds and a gigabyte:
+  [yschimke/rc-players#1150](https://github.com/yschimke/rc-players/pull/1150).)
+- `selfPlaying()` rewrites the state into refract's own clock switch
+  (`min(floor(animTime * 6), 1)`), so the document changes by itself in any player, with no host;
+  RcComposePlayer advances it since 4.12.0
+  ([yschimke/rc-players#1149](https://github.com/yschimke/rc-players/pull/1149), which also
+  plays refract's own `--transitions` crossfades in the main player).
 - It cross-fades. No element moved in either deck: `combineAsStates` matches only a text or image
   that appears exactly once on both slides, and refract's slides share none (titles differ,
   bullets are inline text runs).
-- The slide reached loses its bitmaps (12→13 above: the logo's frame stays, the image doesn't
-  draw; the title slide's text is a bitmap and goes too). Six of the deck's 24 changes end without
-  them. That looks like `combineAsStates` and the second document's bitmaps; to be fixed there.
-- Combining is heavy for a slide with a large bitmap: about 4 s and 1 GB of heap for the
-  1.4 MB title slide (the render test runs with a 2 GB heap).
-- `selfPlaying()` rewrites the state into refract's own clock switch
-  (`min(floor(animTime * 6), 1)`), so the document would change by itself in any player, with no
-  host. RcComposePlayer does not advance that yet — a `StateLayout` whose index is a float
-  expression over the animation clock is not re-evaluated frame by frame, and refract's own
-  `--transitions` crossfades stall the same way there — so the host-driven form is the default.
 
 ## Running it
 
-It needs an rc-players build with `RcVersionTransition`
-([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148), not yet released).
-Publish a snapshot from an rc-players checkout of that branch:
-
-```bash
-cd rc-players && ./gradlew :rc-player-trace:publishToMavenLocal :rc-player-protocol:publishToMavenLocal \
-  :rc-player-runtime:publishToMavenLocal :rc-player-edit:publishToMavenLocal \
-  :rc-player-edit-stream:publishToMavenLocal :rc-player-compose:publishToMavenLocal \
-  :rc-creation-writer:publishToMavenLocal :rc-creation-expression:publishToMavenLocal \
-  :rc-creation-compose:publishToMavenLocal :rc-creation-bridge:publishToMavenLocal
-```
+It uses rc-players 4.12.0 from Maven Central, the main player's version, which has
+`RcVersionTransition`
+([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148)).
 
 Build the deck's JSON, then play it:
 
@@ -113,7 +104,8 @@ cd cmp-player && ./gradlew -Prefract.live :live:run --args="../examples/deck"
 ```
 
 `→` / space forward, `←` back, `Home` / `End`, `T` switches the transition off and on, `Q` quits.
-`-Prefract.rcPlayersVersion=…` picks another rc-players version (default `4.11.1-SNAPSHOT`).
+`-Prefract.rcPlayersVersion=…` picks another rc-players version, looking in mavenLocal too (for a
+snapshot published from an rc-players checkout).
 
 `./gradlew -Prefract.live :live:test` renders both example decks headlessly to
 `live/build/live-render/<deck>/`: each slide beside its compiled `.rc`, and a strip of every slide

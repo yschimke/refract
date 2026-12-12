@@ -61,6 +61,7 @@ class EditedTransitionRenderTest {
     var moved = 0
     val opens = ArrayList<String>()
     val settles = ArrayList<String>()
+    val selfSettles = ArrayList<String>()
     for (step in 1 until path.size) {
       val from = path[step - 1]
       val to = path[step]
@@ -72,6 +73,9 @@ class EditedTransitionRenderTest {
           .size
       val frames = play(document, w, h, 49, switchAt = 6)
       strip(frames, w, h, 0.2f, File(dir, "%02d-%02d.png".format(from + 1, to + 1)))
+      // The same change switching itself on its own clock, with no host.
+      val selfPlayed = play(editedTransition(slides[from], slides[to], selfPlaying = true), w, h, 49)
+      strip(selfPlayed, w, h, 0.2f, File(dir, "self-%02d-%02d.png".format(from + 1, to + 1)))
 
       val first = frames.first()
       val last = frames.last()
@@ -85,10 +89,13 @@ class EditedTransitionRenderTest {
       if (settled >= 0.5 || settled > difference(last, fromAtLast)) {
         settles += "${from + 1}→${to + 1} (${"%.2f".format(settled)})"
       }
+      if (difference(selfPlayed.last(), toAtLast) >= 0.5) selfSettles += "${from + 1}→${to + 1}"
     }
     println("$name: not opening on the slide left: $opens; not settling on the slide reached: $settles")
     assertTrue(moved > 0, "$name: no edited transition animated")
     assertTrue(opens.isEmpty(), "$name: $opens do not open on the slide they leave")
+    assertTrue(settles.isEmpty(), "$name: $settles do not settle on the slide they reach")
+    assertTrue(selfSettles.isEmpty(), "$name: $selfSettles do not settle when switching themselves")
     println("$name: ${path.size - 1} edited transitions, $moved animated, $shared shared elements; strips in $dir")
   }
 

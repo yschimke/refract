@@ -1,12 +1,9 @@
 // EXPERIMENTAL — refract's live mode (see README.md). Included only with -Prefract.live.
 //
 // It plays a deck's component JSON (`refract.py --json`) as one composition through rc-players'
-// creation API, so it needs rc-players with `RcVersionTransition`: until that is released, publish
-// a snapshot from an rc-players checkout and point this at it:
-//
-//   (cd rc-players && ./gradlew :rc-creation-bridge:publishToMavenLocal \
-//       :rc-player-compose:publishToMavenLocal …)      # see README.md for the full list
-//   ./gradlew -Prefract.live -Prefract.rcPlayersVersion=4.11.1-SNAPSHOT :live:run --args=…
+// creation API (`RcVersionTransition`, from rc-players 4.12.0), at the same rc-players version as
+// the main player. `-Prefract.rcPlayersVersion=…` tries another, a snapshot published to
+// mavenLocal from an rc-players checkout included.
 // The Kotlin and Compose plugins are on the classpath already, at the root project's versions.
 plugins {
   id("org.jetbrains.kotlin.jvm")
@@ -15,10 +12,12 @@ plugins {
   application
 }
 
-val rcPlayers = providers.gradleProperty("refract.rcPlayersVersion").getOrElse("4.11.1-SNAPSHOT")
+val rcPlayersOverride = providers.gradleProperty("refract.rcPlayersVersion").orNull
+val rcPlayers = rcPlayersOverride ?: libs.versions.rc.players.get()
 
 repositories {
-  mavenLocal { content { includeGroup("ee.schimke.composeai") } }
+  // Only for a version asked for by name: a stale local snapshot never shadows the release.
+  if (rcPlayersOverride != null) mavenLocal { content { includeGroup("ee.schimke.composeai") } }
   mavenCentral()
   google()
 }
@@ -41,7 +40,7 @@ dependencies {
 application { mainClass = "refract.cmpplayer.live.LiveMainKt" }
 
 tasks.test {
-  // The example deck's slides carry a full-slide shader and bitmaps; combining two holds both.
+  // The render tests hold many full-slide frames of the example decks at once.
   maxHeapSize = "2g"
   systemProperty("refract.root", providers.gradleProperty("refract.root").getOrElse(rootDir.parentFile.absolutePath))
   systemProperty("render.dir", layout.buildDirectory.dir("live-render").get().asFile.absolutePath)

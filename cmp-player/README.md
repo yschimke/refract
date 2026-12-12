@@ -53,4 +53,4 @@ Slide transitions are refract's own: each slide is built with its entrance (`--t
 creation API, so that a slide change is a recomposition the player animates, forwards and back;
 and a variant where rc-players' edit library writes each change into one document from the two
 compiled slides.
-It is opt-in (`-Prefract.live`), needs an unreleased rc-players, and nothing above depends on it.
+It is opt-in (`-Prefract.live`), and nothing above depends on it.
