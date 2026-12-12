@@ -31,6 +31,26 @@ class PresenterRenderTest {
     }
   }
 
+  @Test
+  fun blankingHidesTheOverviewToo() {
+    val deckDir = File(root, "examples/tutorial")
+    assumeTrue(File(deckDir, "out/deck.json").isFile)
+    val source = FileDeckSource(deckDir)
+    val deck = runBlocking { source.deck() }
+    val state =
+      DeckState(deck, start = 2).apply {
+        overview = true
+        blank = Blank.White
+      }
+    val out = File(renderDir, "overview-blanked.png")
+    render(out, 700, 450) { SlideShow(source, state, Modifier.fillMaxSize()) }
+    val image = org.jetbrains.skia.Image.makeFromEncoded(out.readBytes())
+    val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+    for (y in 0 until bitmap.height step 7) for (x in 0 until bitmap.width step 7) {
+      kotlin.test.assertEquals(0xFFFFFFFF.toInt(), bitmap.getColor(x, y), "($x, $y) shows through")
+    }
+  }
+
   private fun render(out: File, w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
     val scene = ImageComposeScene(w, h, Density(1f), content = content)
     try {

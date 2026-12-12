@@ -76,11 +76,12 @@ fun SlideShow(source: DeckSource, state: DeckState, modifier: Modifier = Modifie
         Modifier.fillMaxSize(),
         playKey = state.index to state.revision,
       )
-      when (state.blank) {
-        Blank.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
-        Blank.White -> Box(Modifier.fillMaxSize().background(Color.White))
-        Blank.None -> Unit
-      }
+    }
+    // Over the overview too: a blanked screen shows the audience nothing until it is unblanked.
+    when (state.blank) {
+      Blank.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
+      Blank.White -> Box(Modifier.fillMaxSize().background(Color.White))
+      Blank.None -> Unit
     }
     if (state.typed.isNotEmpty()) {
       BasicText(
