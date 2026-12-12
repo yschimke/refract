@@ -27,6 +27,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
+import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
@@ -40,6 +41,9 @@ import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextAlign
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -72,35 +76,162 @@ fun LiveSlide(document: JsonObject) {
 /**
  * The slide's own tree. A slide refract builds with a transition (`:: same`, or `--transitions`)
  * has an array root: the variables that drive the baked animation, then the tree. Live mode
- * animates by itself, so it takes the tree, leaves the variables (an expression that reads one is
- * not composed; see [modifiers]) and [settles][settled] what the baked animation moves.
+ * animates by itself, so it takes the tree, leaves the variables and [settles][settled] what the
+ * baked animation moves.
  */
-internal fun slideTree(document: JsonObject): JsonObject? =
-  when (val root = document["root"]) {
-    is JsonObject -> root
-    is JsonArray -> root.filterIsInstance<JsonObject>().lastOrNull { it.string("type") != "variable" }
-    else -> null
-  }?.let(::settled)
-
-/**
- * A baked transition's tree as it ends. A push keeps the outgoing and the incoming slide side by
- * side as siblings whose `offset` is an expression of the animation's progress; at the end the
- * outgoing one is off screen, so of those siblings only the last, the incoming slide, is kept.
- */
-internal fun settled(node: JsonObject): JsonObject {
-  val children = node["children"] as? JsonArray ?: return node
-  val objects = children.filterIsInstance<JsonObject>()
-  val incoming = objects.lastOrNull(::animatedOffset)
-  val kept = objects.filter { it === incoming || !animatedOffset(it) }.map(::settled)
-  return JsonObject(node + ("children" to JsonArray(kept)))
+internal fun slideTree(document: JsonObject): JsonObject? {
+  val root = document["root"]
+  val tree =
+    when (root) {
+      is JsonObject -> root
+      is JsonArray -> root.filterIsInstance<JsonObject>().lastOrNull { it.string("type") != "variable" }
+      else -> null
+    } ?: return null
+  val progress =
+    (root as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { v -> v.string("type") == "variable" }?.string("name") }.toSet()
+  if (progress.isEmpty()) return tree
+  val header = document["header"] as? JsonObject
+  return settled(tree, progress, header?.float("width") ?: Float.MAX_VALUE, header?.float("height") ?: Float.MAX_VALUE)
 }
 
-/** Whether [node] is placed by an `offset` that reads a variable. */
-private fun animatedOffset(node: JsonObject): Boolean =
-  (node["modifiers"] as? JsonArray).orEmpty().any { entry ->
-    val offset = (entry as? JsonObject)?.get("offset") as? JsonObject
-    offset != null && offset.values.any { (it as? JsonPrimitive)?.isString == true && "$" in it.content }
+/**
+ * A baked transition's tree as it ends. The variables a transition document declares are its
+ * progress, which runs to 1; every modifier expression that reads only them is replaced by its
+ * value there. What that leaves invisible goes: a node faded to alpha 0 (a `:: same` exit), one
+ * collapsed to no width or height, or one moved a whole slide away (the outgoing slide of a
+ * push). An entering bullet settles at offset 0 and full alpha, so it stays.
+ */
+internal fun settled(node: JsonObject, progress: Set<String>, width: Float, height: Float): JsonObject {
+  val modifiers = (node["modifiers"] as? JsonArray)?.let { list -> JsonArray(list.map { settledModifier(it, progress) }) }
+  val children =
+    (node["children"] as? JsonArray)?.let { list ->
+      JsonArray(
+        list.filterIsInstance<JsonObject>().map { settled(it, progress, width, height) }.filterNot { gone(it, width, height) }
+      )
+    }
+  var out: Map<String, JsonElement> = node
+  if (modifiers != null) out = out + ("modifiers" to modifiers)
+  if (children != null) out = out + ("children" to children)
+  return JsonObject(out)
+}
+
+private fun settledModifier(entry: JsonElement, progress: Set<String>): JsonElement {
+  val obj = entry as? JsonObject ?: return entry
+  return JsonObject(
+    obj.mapValues { (_, value) ->
+      when (value) {
+        is JsonPrimitive -> settledValue(value, progress)
+        is JsonObject -> JsonObject(value.mapValues { (_, v) -> if (v is JsonPrimitive) settledValue(v, progress) else v })
+        else -> value
+      }
+    }
+  )
+}
+
+private fun settledValue(value: JsonPrimitive, progress: Set<String>): JsonPrimitive {
+  if (!value.isString || '$' !in value.content) return value
+  return Expression.at(value.content) { name -> if (name in progress) 1.0 else null }?.let { JsonPrimitive(it + 0.0) } ?: value
+}
+
+/** Whether a settled [node] would show nothing: faded out, collapsed, or moved a slide away. */
+private fun gone(node: JsonObject, width: Float, height: Float): Boolean {
+  for (entry in (node["modifiers"] as? JsonArray).orEmpty()) {
+    val m = entry as? JsonObject ?: continue
+    val alpha = m.float("alpha") ?: (m["graphicsLayer"] as? JsonObject)?.float("alpha")
+    if (alpha != null && alpha <= 0f) return true
+    if (m.float("height") == 0f || m.float("width") == 0f) return true
+    val offset = m["offset"] as? JsonObject ?: continue
+    if (abs(offset.float("x") ?: 0f) >= width || abs(offset.float("y") ?: 0f) >= height) return true
   }
+  return false
+}
+
+/**
+ * The arithmetic refract writes in an expression (numbers, `$variables`, `+ - * /`, parentheses,
+ * `min`, `max`), evaluated; null when it reads anything [variable] has no value for.
+ */
+internal class Expression private constructor(private val text: String, private val variable: (String) -> Double?) {
+  private var i = 0
+
+  companion object {
+    fun at(text: String, variable: (String) -> Double?): Double? =
+      runCatching { Expression(text, variable).run { sum().also { skip(); check(i == text.length) } } }.getOrNull()
+  }
+
+  private fun skip() {
+    while (i < text.length && text[i].isWhitespace()) i++
+  }
+
+  private fun sum(): Double {
+    var v = product()
+    while (true) {
+      skip()
+      when (text.getOrNull(i)) {
+        '+' -> { i++; v += product() }
+        '-' -> { i++; v -= product() }
+        else -> return v
+      }
+    }
+  }
+
+  private fun product(): Double {
+    var v = unary()
+    while (true) {
+      skip()
+      when (text.getOrNull(i)) {
+        '*' -> { i++; v *= unary() }
+        '/' -> { i++; v /= unary() }
+        else -> return v
+      }
+    }
+  }
+
+  private fun unary(): Double {
+    skip()
+    if (text.getOrNull(i) == '-') { i++; return -unary() }
+    return atom()
+  }
+
+  private fun atom(): Double {
+    skip()
+    val c = text[i]
+    return when {
+      c == '(' -> { i++; sum().also { expect(')') } }
+      c == '$' -> { i++; variable(name()) ?: error("unknown variable") }
+      c.isDigit() || c == '.' -> {
+        val start = i
+        while (i < text.length && (text[i].isDigit() || text[i] == '.')) i++
+        text.substring(start, i).toDouble()
+      }
+      c.isLetter() -> {
+        val f = name()
+        expect('(')
+        val a = sum()
+        expect(',')
+        val b = sum()
+        expect(')')
+        when (f) {
+          "min" -> min(a, b)
+          "max" -> max(a, b)
+          else -> error("unknown function")
+        }
+      }
+      else -> error("unexpected $c")
+    }
+  }
+
+  private fun name(): String {
+    val start = i
+    while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+    return text.substring(start, i)
+  }
+
+  private fun expect(c: Char) {
+    skip()
+    check(text.getOrNull(i) == c)
+    i++
+  }
+}
 
 /**
  * What the live documents are written for: the AndroidX player's operations and the experimental
@@ -270,6 +401,12 @@ private fun modifiers(list: JsonElement?, scoped: RemoteModifier): RemoteModifie
         entry.float("clip")?.let { m = m.clip(RemoteRoundedCornerShape(it.rdp)) }
         color(entry.string("background"))?.let { m = m.background(it) }
         entry.float("alpha")?.let { m = m.alpha(it.rf) }
+        (entry["graphicsLayer"] as? JsonObject)?.float("alpha")?.let { m = m.alpha(it.rf) }
+        (entry["offset"] as? JsonObject)?.let { o ->
+          val x = o.float("x") ?: 0f
+          val y = o.float("y") ?: 0f
+          if ((x != 0f || y != 0f) && o.values.all { (it as? JsonPrimitive)?.floatOrNull != null }) m = m.offset(x.rdp, y.rdp)
+        }
       }
       else -> {}
     }

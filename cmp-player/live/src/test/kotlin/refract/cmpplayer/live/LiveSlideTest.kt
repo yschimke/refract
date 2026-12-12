@@ -34,6 +34,21 @@ class LiveSlideTest {
     assertEquals(RemoteAlignment.TopStart, boxAlignment(json("""{"type":"box"}""")))
   }
 
+  private fun texts(node: JsonObject): List<String> =
+    listOfNotNull(node["text"]?.jsonPrimitive?.content) +
+      (node["children"]?.jsonArray.orEmpty()).flatMap { texts(it.jsonObject) }
+
+  private fun same(vararg children: String): JsonObject =
+    json(
+      """
+      {"header": {"width": 1600, "height": 900}, "root": [
+        {"type": "variable", "name": "__sp", "vtype": "float", "value": "animTime"},
+        {"type": "variable", "name": "__st", "vtype": "float", "value": "${'$'}__sp"},
+        {"type": "column", "children": [${children.joinToString(",")}]}
+      ]}
+      """
+    )
+
   @Test
   fun aBakedPushSettlesOnTheIncomingSlide() {
     // The shape of refract's build_push_doc: a shared background, then the outgoing and the
@@ -41,39 +56,75 @@ class LiveSlideTest {
     val doc =
       json(
         """
-        {"root": [
-          {"type": "variable", "name": "__pp", "vtype": "float", "value": "animTime"},
+        {"header": {"width": 1600, "height": 900}, "root": [
+          {"type": "variable", "name": "__pp", "vtype": "float", "value": "min(1.0, max(0.0, (animTime - 0.1) / 0.6))"},
           {"type": "variable", "name": "__pt", "vtype": "float", "value": "${'$'}__pp"},
           {"type": "box", "modifiers": ["fillMaxSize"], "children": [
             {"type": "box", "modifiers": ["fillMaxSize", {"background": "#000000"}], "children": []},
-            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"x": "(0.0) + ((-1920) - (0.0)) * ${'$'}__pt"}}],
+            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"x": "(0.0) + ((-1600) - (0.0)) * ${'$'}__pt"}}],
              "children": [{"type": "text", "text": "outgoing"}]},
-            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"x": "(1920) + ((0.0) - (1920)) * ${'$'}__pt"}}],
+            {"type": "box", "modifiers": ["fillMaxSize", {"offset": {"x": "(1600) + ((0.0) - (1600)) * ${'$'}__pt"}}],
              "children": [{"type": "text", "text": "incoming"}]}
           ]}
         ]}
         """
       )
     val stage = slideTree(doc)!!
-    val children = stage["children"]!!.jsonArray.map { it.jsonObject }
-    assertEquals(2, children.size)
-    val texts = children.flatMap { child ->
-      child["children"]!!.jsonArray.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }
-    }
-    assertEquals(listOf("incoming"), texts)
+    assertEquals(2, stage["children"]!!.jsonArray.size)
+    assertEquals(listOf("incoming"), texts(stage))
   }
 
   @Test
-  fun siblingsWithoutAnimatedOffsetsAreKept() {
-    val tree =
-      json(
-        """
-        {"type": "box", "children": [
-          {"type": "text", "text": "a", "modifiers": [{"offset": {"x": 10}}]},
-          {"type": "text", "text": "b", "modifiers": [{"offset": {"x": 20}}]}
-        ]}
-        """
+  fun everyBulletASameSlideSlidesInStays() {
+    // _enter_mods with same_enter = "slide-left": each new bullet fades and slides in on ${'$'}__st.
+    val enter = """"modifiers": [{"graphicsLayer": {"alpha": "${'$'}__st"}}, {"offset": {"x": "(-160.0) * (1.0 - ${'$'}__st)", "y": 0.0}}]"""
+    val doc =
+      same(
+        """{"type": "text", "text": "keep"}""",
+        """{"type": "text", "text": "new one", $enter}""",
+        """{"type": "text", "text": "new two", $enter}""",
       )
-    assertEquals(tree, settled(tree))
+    val tree = slideTree(doc)!!
+    assertEquals(listOf("keep", "new one", "new two"), texts(tree))
+    val settledOffset = tree["children"]!!.jsonArray[1].jsonObject["modifiers"]!!.jsonArray[1].jsonObject["offset"]!!.jsonObject
+    assertEquals(0.0, settledOffset["x"]!!.jsonPrimitive.content.toDouble())
+  }
+
+  @Test
+  fun aBulletASameSlideRemovesIsGone() {
+    // _apply_exit: the removed bullet collapses its height and fades out on ${'$'}__st.
+    val doc =
+      same(
+        """{"type": "text", "text": "keep"}""",
+        """{"type": "box", "modifiers": [{"height": "(48.0) * (1.0 - ${'$'}__st)"}, {"clip": 0.0},
+             {"graphicsLayer": {"alpha": "1.0 - ${'$'}__st"}}], "children": [{"type": "text", "text": "removed"}]}""",
+      )
+    assertEquals(listOf("keep"), texts(slideTree(doc)!!))
+  }
+
+  @Test
+  fun anExpressionOfAnUndeclaredVariableIsLeftAlone() {
+    val doc =
+      same("""{"type": "text", "text": "pulse", "modifiers": [{"graphicsLayer": {"alpha": "1.0 - ${'$'}pulse"}}]}""")
+    val tree = slideTree(doc)!!
+    assertEquals(listOf("pulse"), texts(tree))
+    val alpha = tree["children"]!!.jsonArray[0].jsonObject["modifiers"]!!.jsonArray[0].jsonObject["graphicsLayer"]!!.jsonObject["alpha"]!!
+    assertEquals("1.0 - ${'$'}pulse", alpha.jsonPrimitive.content)
+  }
+
+  @Test
+  fun expressionsEvaluate() {
+    val one = { name: String -> if (name == "t") 1.0 else null }
+    assertEquals(-1600.0, Expression.at("(0.0) + ((-1600) - (0.0)) * ${'$'}t", one))
+    assertEquals(0.0, Expression.at("(48.0) * (1.0 - ${'$'}t)", one))
+    assertEquals(0.5, Expression.at("min(1.0, max(0.0, (2 - 1.5) / 1))", one))
+    assertEquals(null, Expression.at("animTime * 2", one))
+    assertEquals(null, Expression.at("${'$'}u + 1", one))
+  }
+
+  @Test
+  fun aSlideWithoutATransitionIsUntouched() {
+    val tree = json("""{"type": "box", "children": [{"type": "text", "text": "a", "modifiers": [{"offset": {"x": 10}}]}]}""")
+    assertEquals(tree, slideTree(json("""{"root": $tree}""")))
   }
 }
