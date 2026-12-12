@@ -72,14 +72,34 @@ fun LiveSlide(document: JsonObject) {
 /**
  * The slide's own tree. A slide refract builds with a transition (`:: same`, or `--transitions`)
  * has an array root: the variables that drive the baked animation, then the tree. Live mode
- * animates by itself, so it takes the tree and leaves the variables (an expression that reads one
- * is not composed; see [modifiers]).
+ * animates by itself, so it takes the tree, leaves the variables (an expression that reads one is
+ * not composed; see [modifiers]) and [settles][settled] what the baked animation moves.
  */
 internal fun slideTree(document: JsonObject): JsonObject? =
   when (val root = document["root"]) {
     is JsonObject -> root
     is JsonArray -> root.filterIsInstance<JsonObject>().lastOrNull { it.string("type") != "variable" }
     else -> null
+  }?.let(::settled)
+
+/**
+ * A baked transition's tree as it ends. A push keeps the outgoing and the incoming slide side by
+ * side as siblings whose `offset` is an expression of the animation's progress; at the end the
+ * outgoing one is off screen, so of those siblings only the last, the incoming slide, is kept.
+ */
+internal fun settled(node: JsonObject): JsonObject {
+  val children = node["children"] as? JsonArray ?: return node
+  val objects = children.filterIsInstance<JsonObject>()
+  val incoming = objects.lastOrNull(::animatedOffset)
+  val kept = objects.filter { it === incoming || !animatedOffset(it) }.map(::settled)
+  return JsonObject(node + ("children" to JsonArray(kept)))
+}
+
+/** Whether [node] is placed by an `offset` that reads a variable. */
+private fun animatedOffset(node: JsonObject): Boolean =
+  (node["modifiers"] as? JsonArray).orEmpty().any { entry ->
+    val offset = (entry as? JsonObject)?.get("offset") as? JsonObject
+    offset != null && offset.values.any { (it as? JsonPrimitive)?.isString == true && "$" in it.content }
   }
 
 /**
@@ -202,14 +222,28 @@ private fun Children(
   }
 }
 
-private fun boxAlignment(node: JsonObject): RemoteAlignment {
+internal fun boxAlignment(node: JsonObject): RemoteAlignment {
   val h = node.string("horizontalAlignment")
   val v = node.string("verticalAlignment")
-  return when {
-    h == "center" && v == "center" -> RemoteAlignment.Center
-    h == "center" -> RemoteAlignment.TopCenter
-    v == "center" -> RemoteAlignment.CenterStart
-    else -> RemoteAlignment.TopStart
+  return when (v) {
+    "center" ->
+      when (h) {
+        "center" -> RemoteAlignment.Center
+        "end" -> RemoteAlignment.CenterEnd
+        else -> RemoteAlignment.CenterStart
+      }
+    "bottom" ->
+      when (h) {
+        "center" -> RemoteAlignment.BottomCenter
+        "end" -> RemoteAlignment.BottomEnd
+        else -> RemoteAlignment.BottomStart
+      }
+    else ->
+      when (h) {
+        "center" -> RemoteAlignment.TopCenter
+        "end" -> RemoteAlignment.TopEnd
+        else -> RemoteAlignment.TopStart
+      }
   }
 }
 

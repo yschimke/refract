@@ -40,7 +40,10 @@ so an edit animates in too.
   each keeps its space but draws nothing.
 - A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
   final state: live mode takes the slide's tree and leaves out the baked animation and the
-  previous slide, since it animates the change itself.
+  previous slide, since it animates the change itself. A push keeps only the incoming slide
+  (before and after, on a deck built with `style = "push"` and footer chrome):
+
+  ![Push transition and footer chrome: before, then after](docs/push-and-chrome.png)
 - `alignByBaseline` and anything else in the JSON that `LiveSlide` does not recognise.
 - Titles that change wording fade rather than morph. Identity is by value; refract's `:: same`
   would be the authored way to say two elements are one.
@@ -75,4 +78,5 @@ cd cmp-player && ./gradlew -Prefract.live :live:run --args="../examples/deck"
 
 `./gradlew -Prefract.live :live:test` renders both example decks headlessly to
 `live/build/live-render/<deck>/`: each slide beside its compiled `.rc`, and a strip of every slide
-change, forward through the deck and back.
+change, forward through the deck and back. `-Prefract.root=<dir>` renders the decks under
+`<dir>/examples/` instead, for instance a copy built with another transition style.

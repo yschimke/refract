@@ -39,6 +39,6 @@ dependencies {
 application { mainClass = "refract.cmpplayer.live.LiveMainKt" }
 
 tasks.test {
-  systemProperty("refract.root", rootDir.parentFile.absolutePath)
+  systemProperty("refract.root", providers.gradleProperty("refract.root").getOrElse(rootDir.parentFile.absolutePath))
   systemProperty("render.dir", layout.buildDirectory.dir("live-render").get().asFile.absolutePath)
 }
