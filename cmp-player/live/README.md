@@ -46,7 +46,9 @@ coordinate written as an expression (the embedded `.rc` demo's `110.0 + 55.0 * s
 Graphs draw as json2rc compiles them: rounded-rectangle nodes, edges as paths, arrowheads,
 labels and the blurred glow behind the nodes. The creation API's paint has no path effect, so a
 dashed edge or cluster (Graphviz `style=dashed`) is stroked a dash at a time, the dash running on
-across its corners. A graph refract morphs (a magic move between consecutive graph slides under
+across its corners. Each node, and its glow, is a component of its own keyed by its label, so a
+node that moves between two graph slides glides there while the edges cross-fade, and a node
+that only one slide has fades in or out. A graph refract morphs itself (a magic move under
 `--transitions`, or a `:: same` slide) settles on the slide it reaches.
 
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
@@ -80,6 +82,21 @@ swapped; nothing in it is specific to direction.
 cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/deck"
 ```
 
+Compiled slides share almost nothing to pair, so most changes cross-fade. With `--live` the
+slides are composed as live mode composes them (`captureSlide`, from `refract.py <deck> --json`),
+each element under its key's explicit id, and the combined document also pairs every component
+both slides carry under the same id: a graph's nodes and their glow move between the two graph
+slides as they do in live mode. Each lifted node is placed by padding on a box around it rather
+than an offset, because an offset moves what a component draws but not its bounds, and a
+`StateLayout`'s shared element animates its bounds (with an offset it shrank to nothing
+mid-move). And each draws in proportion to its canvas's `width` and `height`: while it moves, the
+copy it leaves and the copy it reaches are both laid out at the size in between, and drawn at
+fixed points they showed as two boxes.
+
+```bash
+cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/deck --live"
+```
+
 `EditedTransitionRenderTest` plays every change of both example decks, forwards and back, to
 `live/build/live-render/<deck>/edited/`, both host-switched (`NN-MM.png`) and self-playing
 (`self-NN-MM.png`). Three of the deck's, each strip at 0.1 s steps: 12→13 and 2→1 host-switched,
@@ -98,9 +115,11 @@ What it shows, on rc-players 4.13.0:
   RcComposePlayer advances it since 4.12.0
   ([yschimke/rc-players#1149](https://github.com/yschimke/rc-players/pull/1149), which also
   plays refract's own `--transitions` crossfades in the main player).
-- It cross-fades. No element moved in either deck: `combineAsStates` matches only a text or image
-  that appears exactly once on both slides, and refract's slides share none (titles differ,
-  bullets are inline text runs).
+- From the compiled slides it cross-fades: `combineAsStates` matches only a text or image that
+  appears exactly once on both slides, and refract's slides share almost none (titles differ,
+  bullets are inline text runs). Composed live (`--live`), the graph slides' nodes move:
+  `EditedTransitionRenderTest.graphNodesMoveWhenComposedLive` pairs them and writes
+  `edited/live-07-08.png`.
 
 ## Running it
 

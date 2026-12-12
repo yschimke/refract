@@ -494,11 +494,139 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
     }
     "canvas" -> {
       val commands = node["commands"] as? JsonArray ?: JsonArray(emptyList())
-      val id = ids.next("canvas:$commands")
-      key(id) { RemoteCanvas(modifier.componentId(stableId(id))) { draw(commands) } }
+      val graph = graphNodes(commands).ifEmpty { graphGlows(commands) }
+      if (graph.isEmpty()) {
+        val id = ids.next("canvas:$commands")
+        key(id) { RemoteCanvas(modifier.componentId(stableId(id))) { draw(commands) } }
+      } else {
+        Graph(commands, graph, modifier, ids)
+      }
     }
     // An element this does not compose yet keeps its space.
     else -> RemoteBox(modifier)
+  }
+}
+
+/**
+ * A graph's canvas with each node its own component, keyed by its label, so a node that moves
+ * between two slides (a magic move) glides there rather than fading out in one place and in at
+ * another. The edges and clusters drawn before the first node stay one canvas behind the nodes,
+ * and what is drawn after the last (the arrowheads) one canvas in front, as refract layers them.
+ */
+@Composable
+@RemoteComposable
+private fun Graph(commands: JsonArray, nodes: List<GraphNode>, modifier: RemoteModifier, ids: Identities) {
+  val inNode = nodes.flatMap { it.commands }.toSet()
+  val last = nodes.last().commands.last
+  val behind = JsonArray(commands.filterIndexed { i, _ -> i !in inNode && i < last })
+  val front = JsonArray(commands.filterIndexed { i, _ -> i > last })
+  RemoteBox(modifier) {
+    if (behind.isNotEmpty()) {
+      val back = ids.next("canvas:$behind")
+      key(back) { RemoteCanvas(RemoteModifier.fillMaxSize().componentId(stableId(back))) { draw(behind) } }
+    }
+    for (n in nodes) {
+      val id = ids.next("graphnode:${n.label}")
+      // Room around the box for its stroke, which straddles the edge.
+      val left = (n.left - NODE_MARGIN).coerceAtLeast(0f)
+      val top = (n.top - NODE_MARGIN).coerceAtLeast(0f)
+      val w = n.right + NODE_MARGIN - left
+      val h = n.bottom + NODE_MARGIN - top
+      val own = JsonArray(commands.slice(n.commands).map { relative(it, left, top, w, h) })
+      // Placed by a box's padding, not an offset: an offset moves what the canvas draws but not
+      // its bounds, and a shared element (a `StateLayout` switch's) moves its bounds. The box is
+      // keyed by where it puts the node, so only the node itself is paired across slides: a box
+      // paired too moves the node twice over.
+      key(id) {
+        RemoteBox(RemoteModifier.padding(start = left.rdp, top = top.rdp).componentId(stableId("$id@$left,$top"))) {
+          RemoteCanvas(
+            RemoteModifier.width(w.rdp).height(h.rdp)
+              .componentId(stableId(id))
+          ) {
+            draw(own)
+          }
+        }
+      }
+    }
+    if (front.isNotEmpty()) {
+      val ahead = ids.next("canvas:$front")
+      key(ahead) { RemoteCanvas(RemoteModifier.fillMaxSize().componentId(stableId(ahead))) { draw(front) } }
+    }
+  }
+}
+
+private const val NODE_MARGIN = 8f
+
+/** A graph node refract drew in a canvas, by the commands that draw it. */
+internal class GraphNode(val label: String, val commands: IntRange, val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/**
+ * The nodes refract's graphs (`refractkit/graph.py`, `_node_cmds`) draw: a fill paint and a rounded
+ * rectangle, a stroke paint and the same rectangle, a text paint and the label anchored in it.
+ */
+internal fun graphNodes(commands: JsonArray): List<GraphNode> {
+  val c = commands.map { it as? JsonObject }
+  fun type(i: Int) = c.getOrNull(i)?.string("type")
+  fun style(i: Int) = (c.getOrNull(i)?.get("ops") as? JsonArray).orEmpty().firstNotNullOfOrNull { (it as? JsonObject)?.string("style") }
+  fun hasTextSize(i: Int) = (c.getOrNull(i)?.get("ops") as? JsonArray).orEmpty().any { (it as? JsonObject)?.float("textSize") != null }
+  val out = ArrayList<GraphNode>()
+  var i = 0
+  while (i + 5 < c.size) {
+    val rect = c[i + 1]
+    val box = rect?.let { r -> listOf("left", "top", "right", "bottom").map { r.float(it) } }
+    val label = (c[i + 5]?.get("text") as? JsonPrimitive)?.contentOrNull
+    val matches =
+      type(i) == "paint" && style(i) == "fill" && !hasTextSize(i) && c[i]?.get("shader") == null &&
+        type(i + 1) == "drawroundrect" && box != null && box.all { it != null } &&
+        type(i + 2) == "paint" && style(i + 2) == "stroke" &&
+        type(i + 3) == "drawroundrect" && listOf("left", "top", "right", "bottom").map { c[i + 3]?.float(it) } == box &&
+        type(i + 4) == "paint" && hasTextSize(i + 4) &&
+        type(i + 5) == "drawtextanchored" && label != null
+    if (matches) {
+      out += GraphNode(label!!, i..i + 5, box!![0]!!, box[1]!!, box[2]!!, box[3]!!)
+      i += 6
+    } else {
+      i++
+    }
+  }
+  return out
+}
+
+/**
+ * A command of a node's canvas at ([left], [top]), [w]×[h], drawn in proportion to the canvas's
+ * size (`width`, `height`) rather than at fixed points: a node moving between slides is drawn twice
+ * while it moves, the copy it leaves and the one it reaches, each laid out at the size in between,
+ * and drawn so they coincide.
+ */
+private fun relative(command: JsonElement, left: Float, top: Float, w: Float, h: Float): JsonElement {
+  val obj = command as? JsonObject ?: return command
+  return JsonObject(
+    obj.mapValues { (k, v) ->
+      val f = (v as? JsonPrimitive)?.takeUnless { it.isString }?.floatOrNull
+      when {
+        f == null -> v
+        k in setOf("left", "right", "x", "cx", "x1", "x2") -> JsonPrimitive("width * " + "%.6f".format(java.util.Locale.ROOT, (f - left) / w))
+        k in setOf("top", "bottom", "y", "cy", "y1", "y2") -> JsonPrimitive("height * " + "%.6f".format(java.util.Locale.ROOT, (f - top) / h))
+        else -> v
+      }
+    }
+  )
+}
+
+/**
+ * The glow refract draws behind a graph's nodes (`_node_glow_cmds`): a canvas of only stroke paints and
+ * rounded rectangles, one pair a node in the nodes' order, blurred. Each is keyed by its place so it
+ * glides with its node.
+ */
+internal fun graphGlows(commands: JsonArray): List<GraphNode> {
+  if (commands.isEmpty() || commands.size % 2 != 0) return emptyList()
+  return commands.chunked(2).mapIndexed { n, (paint, rect) ->
+    val p = paint as? JsonObject ?: return emptyList()
+    val r = rect as? JsonObject ?: return emptyList()
+    val stroke = (p["ops"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.string("style") == "stroke" }
+    val box = listOf("left", "top", "right", "bottom").map { r.float(it) ?: return emptyList() }
+    if (p.string("type") != "paint" || !stroke || p["shader"] != null || r.string("type") != "drawroundrect") return emptyList()
+    GraphNode("glow#$n", 2 * n..2 * n + 1, box[0], box[1], box[2], box[3])
   }
 }
 

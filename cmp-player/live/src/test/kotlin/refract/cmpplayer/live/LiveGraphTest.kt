@@ -157,6 +157,39 @@ class LiveGraphTest {
     assertTrue(!red(image.getColor(20, 20)), "an unknown variable draws nothing")
   }
 
+  @Test
+  fun aGraphsNodesAndTheirGlowAreFoundByTheirLabels() {
+    val graph = json(NODES)["commands"] as kotlinx.serialization.json.JsonArray
+    val nodes = graphNodes(graph)
+    assertEquals(listOf("Client", "API"), nodes.map { it.label })
+    assertEquals(listOf(0..5, 9..14), nodes.map { it.commands })
+    assertEquals(listOf(160f, 10f, 260f, 90f), nodes[1].let { listOf(it.left, it.top, it.right, it.bottom) })
+    val glow =
+      json(
+        """
+        {"commands": [
+          {"type": "paint", "ops": [{"color": "#FF4FC3F7"}, {"style": "stroke"}, {"strokeWidth": 5.0}]},
+          {"type": "drawroundrect", "left": 10, "top": 10, "right": 110, "bottom": 90, "rx": 12, "ry": 12},
+          {"type": "paint", "ops": [{"color": "#FF4FC3F7"}, {"style": "stroke"}, {"strokeWidth": 5.0}]},
+          {"type": "drawroundrect", "left": 160, "top": 10, "right": 260, "bottom": 90, "rx": 12, "ry": 12}
+        ]}
+        """
+      )["commands"] as kotlinx.serialization.json.JsonArray
+    assertEquals(listOf(0..1, 2..3), graphGlows(glow).map { it.commands })
+    // A canvas that is not only outlines is not a glow.
+    assertTrue(graphGlows(graph).isEmpty())
+  }
+
+  @Test
+  fun aGraphsNodesDrawWhereTheyWereWhenLiftedOut() {
+    val image = render(NODES)
+    assertEquals(0xFF1B2A3D.toInt(), image.getColor(30, 50), "the first node's fill")
+    assertEquals(0xFF1B2A3D.toInt(), image.getColor(240, 80), "the second node's fill")
+    assertTrue(red(image.getColor(160, 50)), "its stroke, on its edge")
+    assertTrue(red(image.getColor(135, 50)), "the edge between, behind them")
+    assertTrue(!red(image.getColor(135, 95)), "and nothing outside")
+  }
+
   private fun red(argb: Int) = (argb ushr 16 and 0xFF) > 200 && (argb ushr 8 and 0xFF) < 60 && (argb and 0xFF) < 60
 
   private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -185,5 +218,29 @@ class LiveGraphTest {
     } finally {
       scene.close()
     }
+  }
+
+  private companion object {
+    /** Two nodes as refract's `_node_cmds` draws them, with an edge between. */
+    const val NODES =
+      """
+      {"type": "canvas", "modifiers": [{"width": 300.0}, {"height": 100.0}], "commands": [
+        {"type": "paint", "ops": [{"color": "#FF1B2A3D"}, {"style": "fill"}]},
+        {"type": "drawroundrect", "left": 10, "top": 10, "right": 110, "bottom": 90, "rx": 12, "ry": 12},
+        {"type": "paint", "ops": [{"color": "#FFFF0000"}, {"style": "stroke"}, {"strokeWidth": 4.0}]},
+        {"type": "drawroundrect", "left": 10, "top": 10, "right": 110, "bottom": 90, "rx": 12, "ry": 12},
+        {"type": "paint", "ops": [{"color": "#FFFFFFFF"}, {"style": "fill"}, {"textSize": 20.0}]},
+        {"type": "drawtextanchored", "text": "Client", "x": 60, "y": 50, "panX": 0.0, "panY": 0.0},
+        {"type": "paint", "ops": [{"color": "#FFFF0000"}, {"style": "stroke"}, {"strokeWidth": 4.0}]},
+        {"type": "drawline", "x1": 110, "y1": 50, "x2": 160, "y2": 50},
+        {"type": "paint", "ops": [{"color": "#FF1B2A3D"}, {"style": "fill"}]},
+        {"type": "paint", "ops": [{"color": "#FF1B2A3D"}, {"style": "fill"}]},
+        {"type": "drawroundrect", "left": 160, "top": 10, "right": 260, "bottom": 90, "rx": 12, "ry": 12},
+        {"type": "paint", "ops": [{"color": "#FFFF0000"}, {"style": "stroke"}, {"strokeWidth": 4.0}]},
+        {"type": "drawroundrect", "left": 160, "top": 10, "right": 260, "bottom": 90, "rx": 12, "ry": 12},
+        {"type": "paint", "ops": [{"color": "#FFFFFFFF"}, {"style": "fill"}, {"textSize": 20.0}]},
+        {"type": "drawtextanchored", "text": "API", "x": 210, "y": 50, "panX": 0.0, "panY": 0.0}
+      ]}
+      """
   }
 }
