@@ -138,6 +138,25 @@ class LiveGraphTest {
     assertTrue((image.getColor(50, 50) and 0xFF) < 200, "not the one removed")
   }
 
+  @Test
+  fun aShapeFollowsItsCanvasThroughExpressions() {
+    // As refract's embedded `.rc` demo writes a circle: centred on its canvas, sized by arithmetic
+    // the player evaluates. A `$variable` live mode has no value for draws at 0.
+    val image =
+      render(
+        """
+        {"type": "canvas", "modifiers": [{"width": 300.0}, {"height": 100.0}], "commands": [
+          {"type": "paint", "ops": [{"color": "#FFFF0000"}, {"style": "fill"}]},
+          {"type": "drawcircle", "cx": "width / 2.0", "cy": "height / 2.0", "radius": "max(10.0, 15.0 * 2.0) + sin(0.0)"},
+          {"type": "drawcircle", "cx": 20.0, "cy": 20.0, "radius": "${'$'}unknown * 10.0"}
+        ]}
+        """
+      )
+    assertTrue(red(image.getColor(150, 50)) && red(image.getColor(176, 50)), "centred, radius 30")
+    assertTrue(!red(image.getColor(184, 50)), "and no larger")
+    assertTrue(!red(image.getColor(20, 20)), "an unknown variable draws nothing")
+  }
+
   private fun red(argb: Int) = (argb ushr 16 and 0xFF) > 200 && (argb ushr 8 and 0xFF) < 60 && (argb and 0xFF) < 60
 
   private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -150,7 +169,7 @@ class LiveGraphTest {
     val slide = JsonObject(mapOf("root" to canvas))
     val document =
       runBlocking {
-        captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
+        captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile, encodePng = LiveImages.encodePng) {
           CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
         }
       }

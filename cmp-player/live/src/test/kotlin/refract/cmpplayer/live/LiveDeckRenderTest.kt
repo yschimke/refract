@@ -53,7 +53,7 @@ class LiveDeckRenderTest {
     val w = deck.width
     val h = deck.height
     fun capture(slide: JsonObject): ByteArray = runBlocking {
-      captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
+      captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile, encodePng = LiveImages.encodePng) {
         CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
       }
     }

@@ -34,6 +34,11 @@ The animated background is the theme's AGSL shader, painted live as json2rc comp
 `iResolution` the slide size and its `iTime` the player's clock, so it animates frame by frame
 without recomposing, and it stays put while the slide in front of it changes.
 
+Images are embedded as json2rc embeds them: each picture read from the file refract names (a PNG
+as its own bytes) and drawn scaled to its rectangle, cut to its clip's rounded corners. A canvas
+coordinate written as an expression (the embedded `.rc` demo's `110.0 + 55.0 * sin(animTime *
+2.0)`) is one the player evaluates every frame, so that circle pulses live too.
+
 ![Each example-deck slide composed live (left) beside json2rc's compile of the same JSON (right)](docs/live-vs-compiled.png)
 
 ![Slide changes, 0–600 ms: deck 3→4, 4→5, 5→4 (back), tutorial 1→2, 3→4](docs/transitions.png)
@@ -48,7 +53,6 @@ across its corners. A graph refract morphs (a magic move between consecutive gra
 
 ## Not yet
 
-- Bitmaps (images and the paths that clip them): each keeps its space but draws nothing.
 - A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
   final state: live mode takes the slide's tree and leaves out the baked animation and the
   previous slide, since it animates the change itself. A push keeps only the incoming slide

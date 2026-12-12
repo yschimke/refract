@@ -85,6 +85,7 @@ fun main(args: Array<String>) {
         RemoteCreationDisplayInfo(first.width, first.height, 160),
         upstream.receiveAsFlow(),
         profile = LiveProfile,
+        encodePng = LiveImages.encodePng,
       ) {
         deck.slides.getOrNull(slide)?.let { LiveSlide(it) }
       }

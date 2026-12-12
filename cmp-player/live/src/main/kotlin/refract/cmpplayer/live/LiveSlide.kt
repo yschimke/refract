@@ -48,6 +48,21 @@ import ee.schimke.composeai.rccreation.compose.shaders.RemoteRuntimeShader
 import ee.schimke.composeai.rccreation.compose.shaders.RemoteShader
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
+import ee.schimke.composeai.rccreation.compose.capture.addBitmap
+import ee.schimke.composeai.rccreation.compose.layout.RemoteContentScale
+import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
+import ee.schimke.composeai.rccreation.compose.state.creationState
+import ee.schimke.composeai.rccreation.compose.state.abs
+import ee.schimke.composeai.rccreation.compose.state.ceil
+import ee.schimke.composeai.rccreation.compose.state.cos
+import ee.schimke.composeai.rccreation.compose.state.floor
+import ee.schimke.composeai.rccreation.compose.state.max
+import ee.schimke.composeai.rccreation.compose.state.min
+import ee.schimke.composeai.rccreation.compose.state.pow
+import ee.schimke.composeai.rccreation.compose.state.round
+import ee.schimke.composeai.rccreation.compose.state.sin
+import ee.schimke.composeai.rccreation.compose.state.sqrt
+import ee.schimke.composeai.rccreation.compose.state.tan
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -67,9 +82,8 @@ import kotlinx.serialization.json.floatOrNull
  * moving between them is a recomposition the player can animate.
  *
  * What is composed is the JSON's own tree: boxes, rows, columns and flows, their modifiers, text,
- * and canvases' shapes, lines, paths, anchored text and AGSL shaders, which draw refract's graphs
- * and its animated backgrounds. **Not yet**: bitmaps (images and their clip paths) — each leaves
- * its own space empty, so the slide keeps its layout.
+ * and canvases' shapes, lines, paths, anchored text, AGSL shaders and pictures, which draw
+ * refract's graphs, its animated backgrounds and its images cut to rounded corners.
  *
  * Identity is what makes a slide change a morph rather than a cut. A text is the same element on
  * two slides when its value is ("the third `Bullet` on both"), and a canvas when it draws the same
@@ -182,6 +196,117 @@ private fun gone(node: JsonObject, width: Float, height: Float): Boolean {
     if (fillsHeight && abs(offset.float("y") ?: 0f) >= height) return true
   }
   return false
+}
+
+/**
+ * An expression in a canvas command (`"110.0 + 55.0 * sin(animTime * 2.0)"`) as a [RemoteFloat],
+ * which the player evaluates every frame, as json2rc compiles one: numbers, `+ - * /`, unary minus,
+ * parentheses, the canvas's `width` and `height`, the clocks `animTime` and `continuousSec`, and
+ * the functions `sin cos tan abs sqrt floor ceil round min max pow`. Null for anything else, a
+ * `$variable` among them.
+ */
+internal class RemoteExpression private constructor(private val text: String, private val canvas: RemoteSize) {
+  private var i = 0
+
+  companion object {
+    fun of(text: String, canvas: RemoteSize): RemoteFloat? =
+      runCatching { RemoteExpression(text, canvas).run { sum().also { skip(); check(i == text.length) } } }.getOrNull()
+  }
+
+  private fun skip() {
+    while (i < text.length && text[i].isWhitespace()) i++
+  }
+
+  private fun sum(): RemoteFloat {
+    var v = product()
+    while (true) {
+      skip()
+      when (text.getOrNull(i)) {
+        '+' -> { i++; v += product() }
+        '-' -> { i++; v -= product() }
+        else -> return v
+      }
+    }
+  }
+
+  private fun product(): RemoteFloat {
+    var v = unary()
+    while (true) {
+      skip()
+      when (text.getOrNull(i)) {
+        '*' -> { i++; v *= unary() }
+        '/' -> { i++; v /= unary() }
+        else -> return v
+      }
+    }
+  }
+
+  private fun unary(): RemoteFloat {
+    skip()
+    if (text.getOrNull(i) == '-') { i++; return -unary() }
+    return atom()
+  }
+
+  private fun atom(): RemoteFloat {
+    skip()
+    val c = text[i]
+    return when {
+      c == '(' -> { i++; sum().also { expect(')') } }
+      c.isDigit() || c == '.' -> {
+        val start = i
+        while (i < text.length && (text[i].isDigit() || text[i] == '.')) i++
+        text.substring(start, i).toFloat().rf
+      }
+      c.isLetter() -> {
+        val n = name()
+        skip()
+        if (text.getOrNull(i) != '(') {
+          return when (n) {
+            "width" -> canvas.width
+            "height" -> canvas.height
+            "animTime" -> RemoteTimeVariables.animationTime
+            "continuousSec" -> RemoteTimeVariables.continuousSeconds
+            else -> error("unknown name $n")
+          }
+        }
+        i++
+        val args = mutableListOf(sum())
+        while (true) {
+          skip()
+          if (text.getOrNull(i) == ',') { i++; args += sum() } else break
+        }
+        expect(')')
+        fun one() = args.single()
+        when (n) {
+          "sin" -> sin(one())
+          "cos" -> cos(one())
+          "tan" -> tan(one())
+          "abs" -> abs(one())
+          "sqrt" -> sqrt(one())
+          "floor" -> floor(one())
+          "ceil" -> ceil(one())
+          "round" -> round(one())
+          "min" -> min(args[0], args[1])
+          "max" -> max(args[0], args[1])
+          "pow" -> pow(args[0], args[1])
+          else -> error("unknown function $n")
+        }
+      }
+      else -> error("unexpected $c")
+    }
+  }
+
+  private fun name(): String {
+    val start = i
+    while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+    return text.substring(start, i)
+  }
+
+  private fun expect(c: Char) {
+    skip()
+    check(text.getOrNull(i) == c)
+    i++
+  }
 }
 
 /**
@@ -512,14 +637,38 @@ private class PaintState {
 
 /**
  * A canvas's commands: paints (AGSL shaders among them), rectangles, rounded rectangles, circles,
- * lines, paths and anchored text, so refract's graphs and backgrounds draw. Bitmaps are not drawn
- * yet.
+ * lines, paths, anchored text and pictures, so refract's graphs, backgrounds and images draw.
  */
-private fun RemoteDrawScope.draw(commands: JsonArray) {
-  val state = PaintState()
-  // Each path as its points, for a dashed stroke, and as a RemotePath, for the rest.
+private fun RemoteDrawScope.draw(commands: JsonArray) = draw(commands, CanvasState())
+
+/** What a canvas's commands build up and later ones read: its paint, paths and pictures. */
+private class CanvasState {
+  val paint = PaintState()
+  /** Each path as its points, a curve sampled, for a dashed stroke. */
   val points = HashMap<String, MutableList<FloatArray>>()
+  /** Each path as moves, lines and quadratic curves, for the rest. */
+  val segments = HashMap<String, MutableList<FloatArray>>()
   val closed = HashSet<String>()
+  val images = HashMap<String, RemoteImageBitmap>()
+
+  fun path(id: String): RemotePath? {
+    val segs = segments[id] ?: return null
+    val path = RemotePath()
+    for (s in segs) {
+      when (s.size) {
+        2 -> if (s === segs.first()) path.moveTo(s[0], s[1]) else path.lineTo(s[0], s[1])
+        4 -> path.quadTo(s[0], s[1], s[2], s[3])
+      }
+    }
+    if (id in closed) path.close()
+    return path
+  }
+}
+
+private fun RemoteDrawScope.draw(commands: JsonArray, canvas: CanvasState) {
+  val state = canvas.paint
+  val points = canvas.points
+  val closed = canvas.closed
   for (command in commands) {
     val c = command as? JsonObject ?: continue
     when (c.string("type")) {
@@ -534,7 +683,7 @@ private fun RemoteDrawScope.draw(commands: JsonArray) {
         val r = c.float("right") ?: l
         val b = c.float("bottom") ?: t
         if (state.dashed) dashed(state, listOf(floatArrayOf(l, t), floatArrayOf(r, t), floatArrayOf(r, b), floatArrayOf(l, b), floatArrayOf(l, t)), p)
-        else drawRect(p, RemoteOffset(l.rf, t.rf), RemoteSize((r - l).rf, (b - t).rf))
+        else drawRect(p, RemoteOffset(value(c, "left"), value(c, "top")), RemoteSize(span(c, "left", "right"), span(c, "top", "bottom")))
       }
       "drawroundrect" -> {
         val p = state.paint() ?: continue
@@ -545,43 +694,80 @@ private fun RemoteDrawScope.draw(commands: JsonArray) {
         val rx = c.float("rx") ?: 0f
         val ry = c.float("ry") ?: rx
         if (state.dashed) dashed(state, roundRectOutline(l, t, r, b, rx, ry), p)
-        else drawRoundRect(p, RemoteOffset(l.rf, t.rf), RemoteSize((r - l).rf, (b - t).rf), RemoteOffset(rx.rf, ry.rf))
+        else
+          drawRoundRect(
+            p,
+            RemoteOffset(value(c, "left"), value(c, "top")),
+            RemoteSize(span(c, "left", "right"), span(c, "top", "bottom")),
+            RemoteOffset(value(c, "rx"), if (c["ry"] != null) value(c, "ry") else value(c, "rx")),
+          )
       }
       "drawcircle" -> {
         val p = state.paint() ?: continue
-        drawCircle(p, (c.float("radius") ?: 0f).rf, RemoteOffset((c.float("cx") ?: 0f).rf, (c.float("cy") ?: 0f).rf))
+        drawCircle(p, value(c, "radius"), RemoteOffset(value(c, "cx"), value(c, "cy")))
       }
       "drawline" -> {
         val p = state.paint() ?: continue
         val a = floatArrayOf(c.float("x1") ?: 0f, c.float("y1") ?: 0f)
         val b = floatArrayOf(c.float("x2") ?: 0f, c.float("y2") ?: 0f)
         if (state.dashed) dashed(state, listOf(a, b), p)
-        else drawLine(p, RemoteOffset(a[0].rf, a[1].rf), RemoteOffset(b[0].rf, b[1].rf))
+        else drawLine(p, RemoteOffset(value(c, "x1"), value(c, "y1")), RemoteOffset(value(c, "x2"), value(c, "y2")))
       }
       "pathcreate" -> {
         val id = c.string("id") ?: continue
         points[id] = mutableListOf(floatArrayOf(c.float("x") ?: 0f, c.float("y") ?: 0f))
+        canvas.segments[id] = mutableListOf(floatArrayOf(c.float("x") ?: 0f, c.float("y") ?: 0f))
         closed -= id
       }
       "pathappendlineto" -> {
         val id = c.string("path") ?: continue
-        points[id]?.add(floatArrayOf(c.float("x") ?: 0f, c.float("y") ?: 0f))
+        val to = floatArrayOf(c.float("x") ?: 0f, c.float("y") ?: 0f)
+        points[id]?.add(to)
+        canvas.segments[id]?.add(to)
+      }
+      // The rounded corners of an image's clip.
+      "pathappendquadto" -> {
+        val id = c.string("path") ?: continue
+        val from = points[id]?.lastOrNull() ?: continue
+        val x1 = c.float("x1") ?: 0f
+        val y1 = c.float("y1") ?: 0f
+        val x2 = c.float("x2") ?: 0f
+        val y2 = c.float("y2") ?: 0f
+        for (i in 1..8) {
+          val t = i / 8f
+          val u = 1 - t
+          points[id]?.add(floatArrayOf(u * u * from[0] + 2 * u * t * x1 + t * t * x2, u * u * from[1] + 2 * u * t * y1 + t * t * y2))
+        }
+        canvas.segments[id]?.add(floatArrayOf(x1, y1, x2, y2))
       }
       "pathappendclose" -> c.string("path")?.let { closed += it }
       "drawpath" -> {
         val p = state.paint() ?: continue
         val id = c.string("path") ?: continue
         val pts = points[id] ?: continue
-        if (state.dashed) {
-          dashed(state, if (id in closed) pts + listOf(pts.first()) else pts, p)
-        } else {
-          val path = RemotePath()
-          path.moveTo(pts[0][0], pts[0][1])
-          for (i in 1 until pts.size) path.lineTo(pts[i][0], pts[i][1])
-          if (id in closed) path.close()
-          drawPath(path, p)
-        }
+        if (state.dashed) dashed(state, if (id in closed) pts + listOf(pts.first()) else pts, p)
+        else drawPath(canvas.path(id) ?: continue, p)
       }
+      // A picture refract embeds: loaded from its file and written into the document once.
+      "addbitmap" -> {
+        val name = c.string("varName") ?: continue
+        val image = LiveImages.load(c.string("image") ?: continue) ?: continue
+        val id = creationState.addBitmap(image)
+        if (id >= 0) canvas.images[name] = RemoteImageBitmap.createForId(id)
+      }
+      "drawbitmap" -> {
+        val image = canvas.images[c.string("image")?.removePrefix("$") ?: continue] ?: continue
+        val l = c.float("left") ?: 0f
+        val t = c.float("top") ?: 0f
+        drawScaledBitmap(
+          image,
+          dstOffset = RemoteOffset(l.rf, t.rf),
+          dstSize = RemoteSize(((c.float("right") ?: l) - l).rf, ((c.float("bottom") ?: t) - t).rf),
+          scaleType = RemoteContentScale.FillBounds,
+        )
+      }
+      // A save keeps a clip to the commands it holds: an image cut to rounded corners.
+      "save" -> saved((c["commands"] as? JsonArray).orEmpty(), canvas)
       "drawtextanchored" -> {
         val p = state.paint() ?: continue
         val text = (c["text"] as? JsonPrimitive)?.contentOrNull ?: continue
@@ -589,8 +775,8 @@ private fun RemoteDrawScope.draw(commands: JsonArray) {
         if (text.startsWith("$") || text.startsWith("@")) continue
         drawAnchoredText(
           text.rs,
-          (c.float("x") ?: 0f).rf,
-          (c.float("y") ?: 0f).rf,
+          value(c, "x"),
+          value(c, "y"),
           p,
           (c.float("panX") ?: 0f).rf,
           (c.float("panY") ?: 0f).rf,
@@ -628,6 +814,36 @@ private fun uniform(value: JsonElement): RemoteFloat? {
     "animTime" -> RemoteTimeVariables.animationTime
     else -> null
   }
+}
+
+/**
+ * [c]'s [key]: a number, or an expression the player evaluates every frame ([RemoteExpression]:
+ * the canvas's `width` and `height`, `animTime`), so a shape can follow its canvas or move by
+ * itself. 0 when absent or when it reads something live mode cannot.
+ */
+private fun RemoteDrawScope.value(c: JsonObject, key: String): RemoteFloat {
+  c.float(key)?.let { return it.rf }
+  val text = c.string(key) ?: return 0f.rf
+  return RemoteExpression.of(text, size) ?: 0f.rf
+}
+
+/** From [c]'s [from] to its [to]: a width or a height. */
+private fun RemoteDrawScope.span(c: JsonObject, from: String, to: String): RemoteFloat {
+  val a = c.float(from)
+  val b = c.float(to)
+  if (a != null && b != null) return (b - a).rf
+  if (c[to] == null) return 0f.rf
+  return value(c, to) - value(c, from)
+}
+
+/** A `save`'s [commands], each `clippath` clipping those after it, until the save ends. */
+private fun RemoteDrawScope.saved(commands: List<JsonElement>, canvas: CanvasState) {
+  val clip = commands.indexOfFirst { (it as? JsonObject)?.string("type") == "clippath" }
+  if (clip < 0) return draw(JsonArray(commands), canvas)
+  draw(JsonArray(commands.subList(0, clip)), canvas)
+  val path = canvas.path((commands[clip] as JsonObject).string("path") ?: return)
+  val rest = commands.subList(clip + 1, commands.size)
+  if (path == null) saved(rest, canvas) else clipPath(path) { saved(rest, canvas) }
 }
 
 /** A dashed stroke along [points], a line per dash: the dash runs on across corners. */
