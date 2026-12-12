@@ -17,16 +17,17 @@ object Export {
   private const val FRAME_NANOS = 1_000_000_000L / 60
 
   fun renderPng(
-    document: ByteArray,
+    document: ByteArray?,
     designWidth: Int,
     designHeight: Int,
     width: Int = designWidth,
     height: Int = designHeight,
     delaySeconds: Double = 2.0,
+    slide: Slide? = null,
   ): ByteArray {
     val scene =
       ImageComposeScene(width, height, Density(1f)) {
-        SlideFrame(document, designWidth, designHeight, Modifier.fillMaxSize())
+        SlideFrame(document, designWidth, designHeight, Modifier.fillMaxSize(), slide = slide)
       }
     try {
       val end = (delaySeconds * 1_000_000_000L).toLong()
@@ -55,8 +56,10 @@ object Export {
     val w = width ?: deck.width
     val h = (w.toLong() * deck.height / deck.width).toInt()
     deck.slides.mapIndexed { i, slide ->
-      val png = renderPng(source.slide(slide.file), deck.width, deck.height, w, h, delaySeconds)
-      val out = File(dir, slide.file.substringAfterLast('/').removeSuffix(".rc") + ".png")
+      // A video slide is exported as its card: its file is the movie, not a document.
+      val document = if (slide.isDocument) source.slide(slide.file) else null
+      val png = renderPng(document, deck.width, deck.height, w, h, delaySeconds, slide)
+      val out = File(dir, slide.file.substringAfterLast('/').substringBeforeLast('.') + ".png")
       out.writeBytes(png)
       progress(i + 1, deck.slides.size, slide)
       out

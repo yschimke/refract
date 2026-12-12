@@ -47,7 +47,11 @@ fun main(args: Array<String>) {
   val manifest = Json.parseToJsonElement(File(out, "deck.json").readText()).jsonObject
   val width = manifest["width"]!!.jsonPrimitive.content.toInt()
   val height = manifest["height"]!!.jsonPrimitive.content.toInt()
-  val slides = manifest["slides"]!!.jsonArray.map { File(out, it.jsonObject["file"]!!.jsonPrimitive.content) }
+  // A slide that is only a video has its movie for a file: not a document, so not played here.
+  val slides =
+    manifest["slides"]!!.jsonArray
+      .map { File(out, it.jsonObject["file"]!!.jsonPrimitive.content) }
+      .filter { it.name.endsWith(".rc") }
   application {
     var slide by remember { mutableIntStateOf(0) }
     // What is shown: a slide on its own, or a change written as one document.

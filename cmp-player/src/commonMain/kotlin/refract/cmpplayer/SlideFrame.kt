@@ -1,6 +1,11 @@
 package refract.cmpplayer
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -36,12 +41,19 @@ fun SlideFrame(
   /** A key that restarts the slide's own animation when it changes, e.g. the slide index. */
   playKey: Any? = document,
   letterbox: Color = Color.Black,
+  /**
+   * The slide [document] is, when known. A slide that is only a video has its movie for a file,
+   * not a document: it is shown as a card naming the video, never handed to the player.
+   */
+  slide: Slide? = null,
 ) {
   Layout(
     modifier = modifier.background(letterbox),
     content = {
       Box(Modifier.fillMaxSize()) {
-        if (document != null) {
+        if (slide != null && !slide.isDocument) {
+          VideoCard(slide)
+        } else if (document != null) {
           CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
             key(playKey) {
               RcComposePlayer(
@@ -69,6 +81,27 @@ fun SlideFrame(
         transformOrigin = TransformOrigin(0f, 0f)
         clip = true
       }
+    }
+  }
+}
+
+/**
+ * A slide that is only a video, which refract hands a viewer to play directly. This player does
+ * not play video: it names the slide and its movie where the slide would be.
+ */
+@Composable
+private fun VideoCard(slide: Slide) {
+  Box(Modifier.fillMaxSize().background(Color(0xFF0B1220)), contentAlignment = Alignment.Center) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      BasicText("▶", style = TextStyle(color = Color(0xFF4FB3E8), fontSize = 160.sp))
+      BasicText(
+        slide.file.substringAfterLast('/'),
+        style = TextStyle(color = Color.White, fontSize = 48.sp),
+      )
+      BasicText(
+        "A video slide: refract's viewer plays it; this player does not yet.",
+        style = TextStyle(color = Color(0xFF9AA0AA), fontSize = 32.sp),
+      )
     }
   }
 }

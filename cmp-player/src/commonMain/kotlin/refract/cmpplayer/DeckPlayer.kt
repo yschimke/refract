@@ -50,7 +50,8 @@ private val Accent = Color(0xFF4FB3E8)
 @Composable
 fun rememberSlideBytes(source: DeckSource, file: String?, revision: Int): State<ByteArray?> =
   produceState<ByteArray?>(null, source, file, revision) {
-    value = file?.let { runCatching { source.slide(it) }.getOrNull() }
+    // A video slide's file is the movie: not a document, and not worth reading.
+    value = file?.takeIf { it.endsWith(".rc") }?.let { runCatching { source.slide(it) }.getOrNull() }
   }
 
 /**
@@ -75,6 +76,7 @@ fun SlideShow(source: DeckSource, state: DeckState, modifier: Modifier = Modifie
         deck.height,
         Modifier.fillMaxSize(),
         playKey = state.index to state.revision,
+        slide = slide,
       )
     }
     // Over the overview too: a blanked screen shows the audience nothing until it is unblanked.
@@ -130,6 +132,7 @@ fun Overview(source: DeckSource, state: DeckState, modifier: Modifier = Modifier
           state.deck.width,
           state.deck.height,
           Modifier.fillMaxWidth().aspectRatio(state.deck.width.toFloat() / state.deck.height),
+          slide = slide,
         )
         BasicText(
           "${slide.index + 1}. ${slide.title}",
@@ -218,6 +221,7 @@ fun PresenterView(
           deck.height,
           Modifier.fillMaxWidth().aspectRatio(deck.width.toFloat() / deck.height),
           playKey = state.index to state.revision,
+          slide = state.slide,
         )
         Spacer(Modifier.height(12.dp))
         Label("Notes")
@@ -243,6 +247,7 @@ fun PresenterView(
           deck.height,
           Modifier.fillMaxWidth().aspectRatio(deck.width.toFloat() / deck.height),
           playKey = state.index + 1 to state.revision,
+          slide = upcoming,
         )
         Spacer(Modifier.height(12.dp))
         BasicText(

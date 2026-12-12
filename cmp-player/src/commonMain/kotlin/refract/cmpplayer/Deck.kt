@@ -101,7 +101,10 @@ data class Deck(
 data class Slide(
   /** Position in the deck, 0-based. */
   val index: Int,
-  /** The `.rc` file, relative to `out/`. */
+  /**
+   * The slide's file, relative to `out/`: an `.rc` document, or — for a slide that is nothing but
+   * a video — the movie itself, which refract copies out for a viewer to play directly.
+   */
   val file: String,
   val title: String,
   /** `title`, `section`, `content`, `split`, … as refract names the layout. */
@@ -115,6 +118,10 @@ data class Slide(
   val sourceFile: String? = null,
   val sourceIndex: Int = -1,
 ) {
+  /** Whether [file] is a Remote Compose document; a video slide's is the movie (see [file]). */
+  val isDocument: Boolean
+    get() = file.endsWith(".rc")
+
   val isSection: Boolean
     get() = sectionNumber > 0
 }
