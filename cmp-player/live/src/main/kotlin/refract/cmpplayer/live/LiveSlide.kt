@@ -457,7 +457,6 @@ private fun modifiers(list: JsonElement?, scoped: RemoteModifier): RemoteModifie
  */
 private class PaintState {
   var color = 0xFF000000.toInt()
-  var alpha: Float? = null
   var stroke = false
   var strokeWidth = 0f
   var textSize = 12f
@@ -468,14 +467,16 @@ private class PaintState {
   var shader = false
 
   fun apply(op: JsonObject) {
+    // Android's `setColor` and `setAlpha`, which json2rc writes, in order: a colour replaces
+    // the alpha with its own, and an alpha replaces the colour's.
     argb(op.string("color"))?.let { color = it }
+    op.float("alpha")?.let { color = (color and 0xFFFFFF) or ((it.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) }
     when (op.string("style")) {
       "stroke" -> stroke = true
       "fill" -> stroke = false
     }
     (op.float("strokeWidth") ?: op.float("width"))?.let { strokeWidth = it }
     op.float("textSize")?.let { textSize = it }
-    op.float("alpha")?.let { alpha = it }
     if ("patheffect" in op || "pathEffect" in op) {
       val effect = op["patheffect"] ?: op["pathEffect"]
       val intervals = ((effect as? JsonObject)?.get("intervals") ?: effect) as? JsonArray
@@ -487,10 +488,8 @@ private class PaintState {
   /** The paint to draw with, or null when it would fill with a shader. */
   fun paint(): RemotePaint? {
     if (shader) return null
-    // Android's `setAlpha`, which json2rc writes: it replaces the colour's own alpha.
-    val argb = alpha?.let { (color and 0xFFFFFF) or ((it.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) } ?: color
     return RemotePaint {
-      color = RemoteColor(argb)
+      color = RemoteColor(this@PaintState.color)
       style = if (stroke) RemotePaintingStyle.Stroke else RemotePaintingStyle.Fill
       strokeWidth = this@PaintState.strokeWidth.rf
       textSize = this@PaintState.textSize.rf

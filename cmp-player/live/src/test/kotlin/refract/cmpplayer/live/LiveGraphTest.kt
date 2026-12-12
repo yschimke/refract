@@ -115,6 +115,29 @@ class LiveGraphTest {
     assertTrue(!red(image.getColor(50, 50)), "not where it starts")
   }
 
+  @Test
+  fun aNodeAMorphRemovesLeavesTheNextOneVisible() {
+    // render_graph_morph fades a removed node out (alpha 1 - t) before the nodes that stay, whose
+    // paints set a colour and no alpha: settled, the colour brings its own alpha back.
+    val slide =
+      json(
+        """
+        {"header": {"width": 300, "height": 100}, "root": [
+          {"type": "variable", "name": "t"},
+          {"type": "canvas", "modifiers": [{"width": 300.0}, {"height": 100.0}], "commands": [
+            {"type": "paint", "ops": [{"color": "#FF0000FF"}, {"style": "fill"}, {"alpha": "1 - ${'$'}t"}]},
+            {"type": "drawrect", "left": 0, "top": 0, "right": 100, "bottom": 100},
+            {"type": "paint", "ops": [{"color": "#FFFF0000"}, {"style": "fill"}]},
+            {"type": "drawrect", "left": 200, "top": 0, "right": 300, "bottom": 100}
+          ]}
+        ]}
+        """
+      )
+    val image = render(slideTree(slide)!!)
+    assertTrue(red(image.getColor(250, 50)), "the node that stays")
+    assertTrue((image.getColor(50, 50) and 0xFF) < 200, "not the one removed")
+  }
+
   private fun red(argb: Int) = (argb ushr 16 and 0xFF) > 200 && (argb ushr 8 and 0xFF) < 60 && (argb and 0xFF) < 60
 
   private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
