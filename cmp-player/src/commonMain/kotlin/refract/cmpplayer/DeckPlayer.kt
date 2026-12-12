@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.time.TimeSource
+
 import kotlinx.coroutines.delay
 
 private val Panel = Color(0xFF16181D)
@@ -165,12 +166,15 @@ fun PresenterView(
     produceState<String?>(null, slide?.file, state.revision) {
       value = slide?.file?.let { runCatching { source.notes(it) }.getOrNull() }
     }
-  val talk = remember { TalkTimer() }
-  LaunchedEffect(state.index) { if (state.index > 0) talk.start() }
-  var now by remember { mutableLongStateOf(0L) }
+  val talk = state.talk
+  var now by remember { mutableLongStateOf(talk.elapsedSeconds()) }
+  // The wall clock is state of its own: before the talk starts, or after a reset, the elapsed time
+  // does not change, and nothing else would redraw it.
+  var clock by remember { mutableStateOf(wallClock()) }
   LaunchedEffect(Unit) {
     while (true) {
       now = talk.elapsedSeconds()
+      clock = wallClock()
       delay(250)
     }
   }
@@ -187,7 +191,7 @@ fun PresenterView(
         style = TextStyle(color = Muted, fontSize = 16.sp),
         maxLines = 1,
       )
-      BasicText(wallClock(), style = TextStyle(color = Muted, fontSize = 18.sp))
+      BasicText(clock, style = TextStyle(color = Muted, fontSize = 18.sp))
       Spacer(Modifier.width(24.dp))
       BasicText(
         formatDuration(now),
@@ -295,20 +299,6 @@ fun formatDuration(seconds: Long): String {
 }
 
 private fun Long.pad() = toString().padStart(2, '0')
-
-private class TalkTimer {
-  private var started: TimeSource.Monotonic.ValueTimeMark? = null
-
-  fun start() {
-    if (started == null) started = TimeSource.Monotonic.markNow()
-  }
-
-  fun reset() {
-    started = null
-  }
-
-  fun elapsedSeconds(): Long = started?.elapsedNow()?.inWholeSeconds ?: 0
-}
 
 const val KEYS =
   """→ space   next          ← backspace   previous

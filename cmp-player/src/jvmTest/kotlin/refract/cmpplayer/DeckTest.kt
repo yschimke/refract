@@ -2,6 +2,7 @@ package refract.cmpplayer
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DeckTest {
   private val manifest =
@@ -54,6 +55,18 @@ class DeckTest {
     assertEquals(5 to 0, state.index to state.direction)
     state.reload(Deck.fromFiles(listOf("01_a.rc", "02_b.rc")))
     assertEquals(1, state.index)
+  }
+
+  @Test
+  fun theTalkTimerStartsWithTheTalkNotThePresenter() {
+    val state = DeckState(Deck.parse(manifest))
+    val talk = state.talk
+    state.next()
+    Thread.sleep(1100)
+    // No presenter view ever composed: the timer is the deck state's, running since slide 2.
+    assertTrue(state.talk === talk && talk.elapsedSeconds() >= 1)
+    talk.reset()
+    assertEquals(0, talk.elapsedSeconds())
   }
 
   @Test

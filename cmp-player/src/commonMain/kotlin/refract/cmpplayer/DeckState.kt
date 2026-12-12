@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import kotlin.time.TimeSource
 
 /** What the audience sees instead of the slide, `B` and `W` as in refractplayer. */
 enum class Blank {
@@ -28,8 +29,22 @@ class DeckState(deck: Deck, start: Int = 0) {
   var deck: Deck by mutableStateOf(deck)
     private set
 
-  var index: Int by mutableIntStateOf(start.coerceIn(0, (deck.slides.size - 1).coerceAtLeast(0)))
-    private set
+  private var shown: Int by
+    mutableIntStateOf(start.coerceIn(0, (deck.slides.size - 1).coerceAtLeast(0)))
+
+  var index: Int
+    get() = shown
+    private set(value) {
+      shown = value
+      if (value > 0) talk.start()
+    }
+
+  /**
+   * The talk's timer, started when the first slide is left. It lives here rather than in a
+   * presenter view, so closing and reopening the presenter window keeps the time, and a presenter
+   * opened late counts from when the talk started.
+   */
+  val talk: TalkTimer = TalkTimer().apply { if (shown > 0) start() }
 
   /**
    * Which way the last move went: +1 forward, -1 back, 0 a jump. The player crossfades either
@@ -184,4 +199,19 @@ class DeckState(deck: Deck, start: Int = 0) {
       Key.Nine, Key.NumPad9 -> 9
       else -> null
     }
+}
+
+/** Elapsed time since [start], until [reset]. */
+class TalkTimer {
+  private var started: TimeSource.Monotonic.ValueTimeMark? = null
+
+  fun start() {
+    if (started == null) started = TimeSource.Monotonic.markNow()
+  }
+
+  fun reset() {
+    started = null
+  }
+
+  fun elapsedSeconds(): Long = started?.elapsedNow()?.inWholeSeconds ?: 0
 }
