@@ -34,10 +34,18 @@ so an edit animates in too.
 
 ![Slide changes, 0–600 ms: deck 3→4, 4→5, 5→4 (back), tutorial 1→2, 3→4](docs/transitions.png)
 
+Graphs draw as json2rc compiles them: rounded-rectangle nodes, edges as paths, arrowheads,
+labels and the blurred glow behind the nodes. The creation API's paint has no path effect, so a
+dashed edge or cluster (Graphviz `style=dashed`) is stroked a dash at a time, the dash running on
+across its corners. A graph refract morphs (a magic move between consecutive graph slides under
+`--transitions`, or a `:: same` slide) settles on the slide it reaches.
+
+![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
+
 ## Not yet
 
-- Shaders (the animated background), bitmaps (images and the paths that clip them) and graphs:
-  each keeps its space but draws nothing.
+- Shaders (the animated background) and bitmaps (images and the paths that clip them): each
+  keeps its space but draws nothing.
 - A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
   final state: live mode takes the slide's tree and leaves out the baked animation and the
   previous slide, since it animates the change itself. A push keeps only the incoming slide
