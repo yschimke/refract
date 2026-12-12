@@ -38,6 +38,9 @@ so an edit animates in too.
 
 - Shaders (the animated background), bitmaps (images and the paths that clip them) and graphs:
   each keeps its space but draws nothing.
+- A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
+  final state: live mode takes the slide's tree and leaves out the baked animation and the
+  previous slide, since it animates the change itself.
 - `alignByBaseline` and anything else in the JSON that `LiveSlide` does not recognise.
 - Titles that change wording fade rather than morph. Identity is by value; refract's `:: same`
   would be the authored way to say two elements are one.

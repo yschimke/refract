@@ -70,6 +70,26 @@ class DeckTest {
   }
 
   @Test
+  fun aSingleSlideKeepsItsDecksDesignSize() {
+    val rc = java.io.File(System.getProperty("refract.root") ?: "..", "examples/deck/out/01_title.rc")
+    org.junit.Assume.assumeTrue(rc.isFile)
+    val dir = kotlin.io.path.createTempDirectory("single").toFile()
+    try {
+      val slide = java.io.File(dir, "01_title.rc").also { rc.copyTo(it) }
+      // No manifest: the document's header says (json2rc writes the deck's size there).
+      val fromHeader = kotlinx.coroutines.runBlocking { FileDeckSource(slide).deck() }
+      assertEquals(1600 to 900, fromHeader.width to fromHeader.height)
+      // A manifest beside it wins.
+      java.io.File(dir, "deck.json").writeText("""{"width": 1080, "height": 1080, "slides": []}""")
+      val fromManifest = kotlinx.coroutines.runBlocking { FileDeckSource(slide).deck() }
+      assertEquals(1080 to 1080, fromManifest.width to fromManifest.height)
+      assertEquals(listOf("01_title.rc"), fromManifest.slides.map { it.file })
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun formatsTime() {
     assertEquals("0:05", formatDuration(5))
     assertEquals("12:34", formatDuration(754))

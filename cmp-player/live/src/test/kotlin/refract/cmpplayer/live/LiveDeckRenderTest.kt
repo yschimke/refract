@@ -61,7 +61,13 @@ class LiveDeckRenderTest {
     // Each slide, live beside json2rc's compile of the same JSON.
     versions.forEachIndexed { i, bytes ->
       val compiled = File(dir, "out/" + deck.deck.slides[i].file).takeIf { it.isFile }?.readBytes()
-      val pair = listOfNotNull(still(bytes, w, h), compiled?.let { still(it, w, h) })
+      val live = still(bytes, w, h)
+      // A slide with text draws it live, whatever shape refract built its document in (a baked
+      // transition's has an array root).
+      if (hasText(deck.slides[i])) {
+        assertTrue(colours(live) > 2, "$name slide ${i + 1} is blank live")
+      }
+      val pair = listOfNotNull(live, compiled?.let { still(it, w, h) })
       strip(pair, w, h, 0.4f, File(out, "slide-%02d.png".format(i + 1)))
     }
 
@@ -116,6 +122,22 @@ class LiveDeckRenderTest {
     } finally {
       scene.close()
     }
+  }
+
+  private fun hasText(element: kotlinx.serialization.json.JsonElement): Boolean =
+    when (element) {
+      is kotlinx.serialization.json.JsonObject ->
+        (element["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "text" ||
+          element.values.any(::hasText)
+      is kotlinx.serialization.json.JsonArray -> element.any(::hasText)
+      else -> false
+    }
+
+  private fun colours(image: Image): Int {
+    val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+    val seen = HashSet<Int>()
+    for (y in 0 until bitmap.height step 5) for (x in 0 until bitmap.width step 5) seen += bitmap.getColor(x, y)
+    return seen.size
   }
 
   private fun same(a: Image, b: Image): Boolean =

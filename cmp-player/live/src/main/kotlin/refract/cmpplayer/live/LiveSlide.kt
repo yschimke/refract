@@ -65,9 +65,22 @@ import kotlinx.serialization.json.floatOrNull
 @Composable
 @RemoteComposable
 fun LiveSlide(document: JsonObject) {
-  val root = document["root"] as? JsonObject ?: return
+  val root = slideTree(document) ?: return
   Node(root, RemoteModifier, Identities())
 }
+
+/**
+ * The slide's own tree. A slide refract builds with a transition (`:: same`, or `--transitions`)
+ * has an array root: the variables that drive the baked animation, then the tree. Live mode
+ * animates by itself, so it takes the tree and leaves the variables (an expression that reads one
+ * is not composed; see [modifiers]).
+ */
+internal fun slideTree(document: JsonObject): JsonObject? =
+  when (val root = document["root"]) {
+    is JsonObject -> root
+    is JsonArray -> root.filterIsInstance<JsonObject>().lastOrNull { it.string("type") != "variable" }
+    else -> null
+  }
 
 /**
  * What the live documents are written for: the AndroidX player's operations and the experimental
@@ -139,6 +152,11 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
         Children(node, ids) { weight -> RemoteModifier.weight(weight.rf) }
       }
     "flow" -> RemoteFlowRow(modifier) { Children(node, ids) { RemoteModifier } }
+    // A baked crossfade (`--transitions`): the previous slide, then this one. Only this one.
+    "stateLayout" ->
+      (node["children"] as? JsonArray)?.filterIsInstance<JsonObject>()?.lastOrNull()?.let {
+        RemoteBox(modifier) { Node(it, RemoteModifier, ids) }
+      } ?: RemoteBox(modifier)
     "text" -> {
       val value = node.string("value").orEmpty()
       val id = ids.next("text:$value")

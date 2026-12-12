@@ -1,5 +1,6 @@
 package refract.cmpplayer
 
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,10 +20,18 @@ class FileDeckSource(path: File) : DeckSource {
 
   override suspend fun deck(): Deck =
     withContext(Dispatchers.IO) {
-      if (single != null) {
-        return@withContext Deck.fromFiles(listOf(single.name), name)
-      }
       val manifest = File(outDir, "deck.json")
+      if (single != null) {
+        // One slide, at its deck's design size: the manifest beside it says, or else the document's
+        // own header. Laid out at the default size, a slide of another shape reflows.
+        val size =
+          runCatching { Deck.parse(manifest.readText()).let { it.width to it.height } }.getOrNull()
+            ?: runCatching { RcDocumentCodec.decode(single.readBytes()).header.let { it.width to it.height } }
+              .getOrNull()
+              ?.takeIf { (w, h) -> w > 0 && h > 0 }
+        val deck = Deck.fromFiles(listOf(single.name), name)
+        return@withContext if (size == null) deck else deck.copy(width = size.first, height = size.second)
+      }
       if (manifest.isFile) {
         Deck.parse(manifest.readText(), name)
       } else {
