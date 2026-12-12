@@ -3,7 +3,7 @@ kotlin = "2.5.0"
 # rc-players' Compose UI is 1.12.2; the Compose plugin and its desktop runtime match it.
 compose = "1.12.2"
 # rc-players: the Compose Multiplatform Remote Compose player (RcComposePlayer).
-rc-players = "4.12.0"
+rc-players = "4.13.0"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 
