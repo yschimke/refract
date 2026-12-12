@@ -18,6 +18,10 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
@@ -48,18 +52,19 @@ class LiveDeckRenderTest {
     val deck = LiveDeck.load(dir)
     val w = deck.width
     val h = deck.height
-    val versions =
-      deck.slides.map { slide ->
-        runBlocking {
-          captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
-            CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
-          }
-        }
+    fun capture(slide: JsonObject): ByteArray = runBlocking {
+      captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
+        CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
       }
+    }
+    val withBackground = deck.slides.map(::capture)
+    // The slide changes play without the animated shader background, which changes every frame
+    // by itself: what moves between a change's first and last frame is then the change.
+    val versions = deck.slides.map { capture(withoutShaders(it) as JsonObject) }
     val out = File(renderDir, name).apply { mkdirs() }
 
     // Each slide, live beside json2rc's compile of the same JSON.
-    versions.forEachIndexed { i, bytes ->
+    withBackground.forEachIndexed { i, bytes ->
       val compiled = File(dir, "out/" + deck.deck.slides[i].file).takeIf { it.isFile }?.readBytes()
       val live = still(bytes, w, h)
       // A slide with text draws it live, whatever shape refract built its document in (a baked
@@ -123,6 +128,20 @@ class LiveDeckRenderTest {
       scene.close()
     }
   }
+
+  /** [element] less the canvases that paint with a shader. */
+  private fun withoutShaders(element: JsonElement): JsonElement =
+    when (element) {
+      is JsonObject ->
+        JsonObject(element.mapValues { (k, v) -> if (k == "commands") v else withoutShaders(v) })
+      is JsonArray ->
+        JsonArray(element.filterNot { it is JsonObject && paintsWithShader(it) }.map(::withoutShaders))
+      else -> element
+    }
+
+  private fun paintsWithShader(node: JsonObject): Boolean =
+    (node["type"] as? JsonPrimitive)?.content == "canvas" &&
+      (node["commands"] as? JsonArray).orEmpty().any { it is JsonObject && it["shader"] != null }
 
   private fun hasText(element: kotlinx.serialization.json.JsonElement): Boolean =
     when (element) {

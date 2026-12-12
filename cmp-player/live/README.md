@@ -30,6 +30,10 @@ What is composed is refract's own component JSON: the input `refract.py --json` 
 `out/json/` and json2rc compiles. Rebuilding the deck while it plays recomposes the slide shown,
 so an edit animates in too.
 
+The animated background is the theme's AGSL shader, painted live as json2rc compiles it: its
+`iResolution` the slide size and its `iTime` the player's clock, so it animates frame by frame
+without recomposing, and it stays put while the slide in front of it changes.
+
 ![Each example-deck slide composed live (left) beside json2rc's compile of the same JSON (right)](docs/live-vs-compiled.png)
 
 ![Slide changes, 0–600 ms: deck 3→4, 4→5, 5→4 (back), tutorial 1→2, 3→4](docs/transitions.png)
@@ -44,8 +48,7 @@ across its corners. A graph refract morphs (a magic move between consecutive gra
 
 ## Not yet
 
-- Shaders (the animated background) and bitmaps (images and the paths that clip them): each
-  keeps its space but draws nothing.
+- Bitmaps (images and the paths that clip them): each keeps its space but draws nothing.
 - A slide refract built with a transition of its own (`:: same`, `--transitions`) is played as its
   final state: live mode takes the slide's tree and leaves out the baked animation and the
   previous slide, since it animates the change itself. A push keeps only the incoming slide
