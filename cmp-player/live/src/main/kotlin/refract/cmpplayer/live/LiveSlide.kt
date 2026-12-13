@@ -526,8 +526,8 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
       val value = node.string("value").orEmpty()
       val id = ids.text(value)
       // The title morphs into the next slide's, other words at another width: its box takes every
-      // width in between, and a title wrapped or cut to it read as a third title. It keeps its own
-      // lines (refract reserves the title one line each) and draws past the box instead.
+      // width in between, and a title cut to it read as a third title. It draws past the box
+      // instead, and wraps as its column wraps it (the player keeps a moving text at its own size).
       val title = id.startsWith("title#")
       key(id) {
         RemoteText(
@@ -545,7 +545,6 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
             },
           textAlign = if (node.string("textAlign") == "center") RemoteTextAlign.Center else null,
           overflow = if (title) RemoteTextOverflow.Visible else RemoteTextOverflow.Clip,
-          maxLines = if (title) value.trim().lines().size else Int.MAX_VALUE,
         )
       }
     }
