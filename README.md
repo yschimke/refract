@@ -60,7 +60,9 @@ starter `slides.md`.
 
 Changing refract itself? [Architecture](#architecture) below, and
 [docs/architecture-editor.md](docs/architecture-editor.md) for the slide editor, which is the
-largest piece.
+largest piece. Writing a player or a tool over `out/`? [docs/spec.md](docs/spec.md) is the
+contract: the input, `deck.json`, the slide documents, and how each slide's transition is baked
+into the next.
 
 ### What it needs
 
