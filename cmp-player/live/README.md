@@ -59,6 +59,8 @@ own lines and past its box (`overflow` visible), and from rc-players' fix for sh
 copy keeps its own size while the box morphs) it stays whole in between; before that it is cut to
 each width the box passes.
 
+![Deck 4→5, the title morphing: on rc-players 4.13 (top), and with the shared-text fix (bottom)](docs/title-morph.png)
+
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
 
 ![Deck 7→8 at 0, 0.2 and 0.3 s and settled: live mode (top), the edited variant with --live (bottom)](docs/graph-glide.png)
