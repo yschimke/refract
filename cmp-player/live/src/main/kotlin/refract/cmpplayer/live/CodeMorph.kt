@@ -54,6 +54,7 @@ object CodeMorph {
         is JsonObject -> {
           val tokens = codeTokens(element)
           if (tokens != null) blocks += tokens.map { it.string("value").orEmpty() }
+          else if (element.string("type") == "stateLayout") visit(shownChild(element)?.second)
           else element.values.forEach(::visit)
         }
         is JsonArray -> element.forEach(::visit)
@@ -104,6 +105,11 @@ object CodeMorph {
                     }
                   ))
             )
+          } else if (element.string("type") == "stateLayout") {
+            val (index, shown) = shownChild(element) ?: return element
+            val children = (element["children"] as JsonArray).toMutableList()
+            children[index] = rewrite(shown)
+            JsonObject(element + ("children" to JsonArray(children)))
           } else JsonObject(element.mapValues { rewrite(it.value) })
         }
         is JsonArray -> JsonArray(element.map(::rewrite))
@@ -111,6 +117,16 @@ object CodeMorph {
       }
     return rewrite(slide) as JsonObject
   }
+
+  /**
+   * The child of a `stateLayout` that [LiveSlide] composes, the last, with its index. refract bakes
+   * a crossfade as a stateLayout of the outgoing tree and then the incoming one, and the outgoing
+   * copy is never shown: keyed, it would take the slide before's keys from the code that is.
+   */
+  private fun shownChild(stateLayout: JsonObject): Pair<Int, JsonObject>? =
+    (stateLayout["children"] as? JsonArray)?.withIndex()?.lastOrNull { it.value is JsonObject }?.let {
+      it.index to it.value as JsonObject
+    }
 
   private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content
 }

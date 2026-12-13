@@ -81,6 +81,32 @@ class CodeMorphTest {
     assertEquals(prose, CodeMorph.keyed(listOf(prose)).single())
   }
 
+  @Test
+  fun aBakedCrossfadeKeysTheSlideItShowsNotTheOneItLeaves() {
+    // refract bakes a crossfade as a stateLayout of the outgoing tree, then the incoming one; live
+    // mode composes the last. Its code pairs with the slide before, the outgoing copy goes unkeyed.
+    val before = slide(listOf(listOf("fun", " ", "greet", "()")))
+    val incoming = slide(listOf(listOf("// hi"), listOf("fun", " ", "greet", "()")))
+    val outgoing = before["root"]!!
+    val crossfade = buildJsonObject {
+      put("header", before["header"]!!)
+      put(
+        "root",
+        buildJsonObject {
+          put("type", "stateLayout")
+          put("children", buildJsonArray {
+            add(outgoing)
+            add(incoming["root"]!!)
+          })
+        },
+      )
+    }
+    val (a, b) = CodeMorph.keyed(listOf(before, crossfade))
+    val children = ((b["root"] as JsonObject)["children"] as JsonArray).map { it as JsonObject }
+    assertEquals(outgoing, children[0], "the outgoing tree is left as it was")
+    assertEquals(keys(a), keys(JsonObject(mapOf("root" to children[1]))).drop(1))
+  }
+
   /** A slide holding one code block of [lines] of tokens. */
   private fun slide(lines: List<List<String>>): JsonObject = buildJsonObject {
     put("header", buildJsonObject {
