@@ -43,6 +43,9 @@ class LiveDeckRenderTest {
 
   @Test fun tutorial() = render("tutorial")
 
+  /** Code that grows over three slides, moving token by token ([CodeMorph]). */
+  @Test fun codeMorph() = render("code-morph")
+
   private fun render(name: String) {
     val dir = File(root, "examples/$name")
     if (!File(dir, "out/json").isDirectory) {

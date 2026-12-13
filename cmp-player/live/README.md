@@ -62,6 +62,15 @@ in between; before that it was cut to each width the box passed.
 
 ![Deck 4→5, the title morphing: on rc-players 4.13.1 (top), and on 4.13.2 (bottom)](docs/title-morph.png)
 
+A code block moves token by token, as a magic move does. `CodeMorph` diffs each block's tokens
+against the same block on the slide before (Heckel's algorithm, as Rahul Ravikumar's
+[warp](https://github.com/tikurahul/warp) does): a token both slides show keeps one identity and
+glides to where it now sits, the rest fade. A line both slides show alike stays one element; a line
+that changed fades as a line while its tokens move by themselves. Only refract's `components` code
+renderer is read; a `canvas` block is one drawing and still fades whole.
+
+![examples/code-morph 1→2 and 2→3 at 0, 0.1, 0.2 and 0.8 s](docs/code-morph.png)
+
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
 
 ![Deck 7→8 at 0, 0.2 and 0.3 s and settled: live mode (top), the edited variant with --live (bottom)](docs/graph-glide.png)
