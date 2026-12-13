@@ -95,7 +95,26 @@ import kotlinx.serialization.json.floatOrNull
 @RemoteComposable
 fun LiveSlide(document: JsonObject) {
   val root = slideTree(document) ?: return
-  Node(root, RemoteModifier, Identities())
+  Node(root, RemoteModifier, Identities(graphNodeLabels(root)))
+}
+
+/** Every graph node in [tree], its label by its box, to tell which node a glow outline is for. */
+internal fun graphNodeLabels(tree: JsonElement): Map<List<Float>, String> = buildMap {
+  fun walk(e: JsonElement) {
+    when (e) {
+      is JsonObject -> {
+        if (e.string("type") == "canvas") {
+          for (n in graphNodes(e["commands"] as? JsonArray ?: JsonArray(emptyList()))) {
+            putIfAbsent(listOf(n.left, n.top, n.right, n.bottom), n.label)
+          }
+        }
+        e.values.forEach(::walk)
+      }
+      is JsonArray -> e.forEach(::walk)
+      else -> {}
+    }
+  }
+  walk(tree)
 }
 
 /**
@@ -406,7 +425,7 @@ val LiveProfile: Profile =
   }
 
 /** The occurrences of each identity on one slide, counted in composition order. */
-private class Identities {
+private class Identities(val nodeLabels: Map<List<Float>, String> = emptyMap()) {
   private val seen = HashMap<String, Int>()
 
   fun next(identity: String): String {
@@ -494,7 +513,7 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
     }
     "canvas" -> {
       val commands = node["commands"] as? JsonArray ?: JsonArray(emptyList())
-      val graph = graphNodes(commands).ifEmpty { graphGlows(commands) }
+      val graph = graphNodes(commands).ifEmpty { graphGlows(commands, ids.nodeLabels) }
       if (graph.isEmpty()) {
         val id = ids.next("canvas:$commands")
         key(id) { RemoteCanvas(modifier.componentId(stableId(id))) { draw(commands) } }
@@ -615,10 +634,11 @@ private fun relative(command: JsonElement, left: Float, top: Float, w: Float, h:
 
 /**
  * The glow refract draws behind a graph's nodes (`_node_glow_cmds`): a canvas of only stroke paints and
- * rounded rectangles, one pair a node in the nodes' order, blurred. Each is keyed by its place so it
- * glides with its node.
+ * rounded rectangles, one pair a node, blurred. Each is keyed by the label of the node with the
+ * same box ([labels], the slide's nodes), so it glides with its node; one with no such node, by its
+ * place.
  */
-internal fun graphGlows(commands: JsonArray): List<GraphNode> {
+internal fun graphGlows(commands: JsonArray, labels: Map<List<Float>, String> = emptyMap()): List<GraphNode> {
   if (commands.isEmpty() || commands.size % 2 != 0) return emptyList()
   return commands.chunked(2).mapIndexed { n, (paint, rect) ->
     val p = paint as? JsonObject ?: return emptyList()
@@ -626,7 +646,7 @@ internal fun graphGlows(commands: JsonArray): List<GraphNode> {
     val stroke = (p["ops"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.string("style") == "stroke" }
     val box = listOf("left", "top", "right", "bottom").map { r.float(it) ?: return emptyList() }
     if (p.string("type") != "paint" || !stroke || p["shader"] != null || r.string("type") != "drawroundrect") return emptyList()
-    GraphNode("glow#$n", 2 * n..2 * n + 1, box[0], box[1], box[2], box[3])
+    GraphNode(labels[box]?.let { "glow:$it" } ?: "glow#$n", 2 * n..2 * n + 1, box[0], box[1], box[2], box[3])
   }
 }
 
@@ -964,13 +984,20 @@ private fun RemoteDrawScope.span(c: JsonObject, from: String, to: String): Remot
   return value(c, to) - value(c, from)
 }
 
-/** A `save`'s [commands], each `clippath` clipping those after it, until the save ends. */
+/**
+ * A `save`'s [commands], each clip (`clippath`, `cliprect`) clipping those after it, until the save
+ * ends.
+ */
 private fun RemoteDrawScope.saved(commands: List<JsonElement>, canvas: CanvasState) {
-  val clip = commands.indexOfFirst { (it as? JsonObject)?.string("type") == "clippath" }
+  val clip = commands.indexOfFirst { (it as? JsonObject)?.string("type") in setOf("clippath", "cliprect") }
   if (clip < 0) return draw(JsonArray(commands), canvas)
   draw(JsonArray(commands.subList(0, clip)), canvas)
-  val path = canvas.path((commands[clip] as JsonObject).string("path") ?: return)
+  val c = commands[clip] as JsonObject
   val rest = commands.subList(clip + 1, commands.size)
+  if (c.string("type") == "cliprect") {
+    return clipRect(value(c, "left"), value(c, "top"), value(c, "right"), value(c, "bottom")) { saved(rest, canvas) }
+  }
+  val path = canvas.path(c.string("path") ?: return)
   if (path == null) saved(rest, canvas) else clipPath(path) { saved(rest, canvas) }
 }
 

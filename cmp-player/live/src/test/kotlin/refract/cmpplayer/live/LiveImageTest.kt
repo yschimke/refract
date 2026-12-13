@@ -71,6 +71,29 @@ class LiveImageTest {
   }
 
   @Test
+  fun aPictureIsCutToARectangularClip() {
+    // As refract crops a cover image or a device frame's art: a save holding a cliprect, and in it
+    // a nested save drawing the picture larger than the clip.
+    val image =
+      render(
+        """
+        {"type": "canvas", "modifiers": [{"width": 300.0}, {"height": 100.0}], "commands": [
+          {"type": "addbitmap", "image": ${JsonPrimitive(picture.path)}, "varName": "__img1"},
+          {"type": "save", "commands": [
+            {"type": "cliprect", "left": 50.0, "top": 20.0, "right": 150.0, "bottom": 80.0},
+            {"type": "save", "commands": [
+              {"type": "drawbitmap", "image": "${'$'}__img1", "left": 0.0, "top": 0.0, "right": 300.0, "bottom": 100.0}
+            ]}
+          ]}
+        ]}
+        """
+      )
+    assertTrue(red(image.getColor(100, 50)), "the picture inside the clip")
+    assertTrue(!red(image.getColor(30, 50)) && !red(image.getColor(200, 50)), "none left or right of it")
+    assertTrue(!red(image.getColor(100, 10)) && !red(image.getColor(100, 90)), "none above or below")
+  }
+
+  @Test
   fun aPictureThatIsMissingDrawsNothing() {
     val image =
       render(

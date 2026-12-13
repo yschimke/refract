@@ -181,6 +181,33 @@ class LiveGraphTest {
   }
 
   @Test
+  fun aGlowOutlineIsKeyedByItsNodesLabelWhateverItsPlace() {
+    // The glow lists API before Client, and has an outline no node has.
+    val slide =
+      json(
+        """
+        {"type": "box", "children": [
+          {"type": "canvas", "commands": [
+            {"type": "paint", "ops": [{"color": "#FF4FC3F7"}, {"style": "stroke"}, {"strokeWidth": 5.0}]},
+            {"type": "drawroundrect", "left": 160, "top": 10, "right": 260, "bottom": 90, "rx": 12, "ry": 12},
+            {"type": "paint", "ops": [{"color": "#FF4FC3F7"}, {"style": "stroke"}, {"strokeWidth": 5.0}]},
+            {"type": "drawroundrect", "left": 10, "top": 10, "right": 110, "bottom": 90, "rx": 12, "ry": 12},
+            {"type": "paint", "ops": [{"color": "#FF4FC3F7"}, {"style": "stroke"}, {"strokeWidth": 5.0}]},
+            {"type": "drawroundrect", "left": 0, "top": 0, "right": 5, "bottom": 5, "rx": 1, "ry": 1}
+          ]},
+          $NODES
+        ]}
+        """
+      )
+    val glow = (slide["children"] as kotlinx.serialization.json.JsonArray)[0] as JsonObject
+    val labels = graphNodeLabels(slide)
+    assertEquals(
+      listOf("glow:API", "glow:Client", "glow#2"),
+      graphGlows(glow["commands"] as kotlinx.serialization.json.JsonArray, labels).map { it.label },
+    )
+  }
+
+  @Test
   fun aGraphsNodesDrawWhereTheyWereWhenLiftedOut() {
     val image = render(NODES)
     assertEquals(0xFF1B2A3D.toInt(), image.getColor(30, 50), "the first node's fill")
