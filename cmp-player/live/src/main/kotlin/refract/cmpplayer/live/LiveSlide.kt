@@ -467,6 +467,20 @@ private class Identities(
   }
 }
 
+/**
+ * The identity of a code line ([CodeMorph]): its tokens' keys, so a line both slides show alike is
+ * one element and any other line one of its own. A line that changed cross-fades as a line while
+ * its tokens move by themselves; shared as the same row, it was laid out at every width in between
+ * and squeezed the tokens leaving it.
+ */
+private fun codeLine(node: JsonObject): String? {
+  val keys =
+    (node["children"] as? JsonArray).orEmpty().map {
+      (it as? JsonObject)?.string(CodeMorph.LIVE_KEY) ?: return null
+    }
+  return if (keys.isEmpty()) null else "line:" + keys.joinToString(",")
+}
+
 /** An explicit component id for [identity]: below every id the creator assigns itself. */
 internal fun stableId(identity: String): Int =
   MaxExplicitComponentId - 1 - Math.floorMod(identity.hashCode(), 100_000_000)
@@ -500,7 +514,7 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
       }
     "row" ->
       RemoteRow(
-        modifier,
+        codeLine(node)?.let { key -> modifier.componentId(stableId(ids.next(key))) } ?: modifier,
         horizontalArrangement =
           when (node.string("horizontalAlignment")) {
             "center" -> RemoteArrangement.Center
@@ -524,14 +538,20 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
       } ?: RemoteBox(modifier)
     "text" -> {
       val value = node.string("value").orEmpty()
-      val id = ids.text(value)
+      // A code token takes the key [CodeMorph] gave it along the deck; other text its words.
+      val id = node.string(CodeMorph.LIVE_KEY)?.let(ids::next) ?: ids.text(value)
       // The title morphs into the next slide's, other words at another width: its box takes every
       // width in between, and a title cut to it read as a third title. It draws past the box
       // instead, and wraps as its column wraps it (the player keeps a moving text at its own size).
       val title = id.startsWith("title#")
+      // A code token's spaces are no-break spaces, as wide in a monospace face: the player sizes a
+      // text from its first glyph to its last, and a token of spaces (an indent, the gap between
+      // `fun` and its name) measured nothing and closed up.
+      val shown =
+        if (node.string(CodeMorph.LIVE_KEY) != null) value.replace(' ', '\u00A0') else value
       key(id) {
         RemoteText(
-          value.rs,
+          shown.rs,
           modifier.componentId(stableId(id)),
           color = color(node.string("color")) ?: RemoteColor(0xFF000000.toInt()),
           fontSize = (node.float("fontSize") ?: 14f).rsp,

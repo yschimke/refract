@@ -45,7 +45,8 @@ class LiveDeck(val deck: Deck, val slides: List<JsonObject>) {
           if (file.isFile) json.parseToJsonElement(file.readText()).jsonObject
           else JsonObject(emptyMap())
         }
-      return LiveDeck(deck, slides)
+      // Code that changes between slides moves token by token: each token keyed along the deck.
+      return LiveDeck(deck, CodeMorph.keyed(slides))
     }
 
     /** The newest modification time under the deck's JSON, to notice a rebuild by. */
