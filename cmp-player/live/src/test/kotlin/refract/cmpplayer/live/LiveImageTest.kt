@@ -93,6 +93,26 @@ class LiveImageTest {
   }
 
   @Test
+  fun aPictureReplacedOnDiskIsReadAgain() {
+    val file = File.createTempFile("live-image", ".png").apply { deleteOnExit() }
+    fun write(color: Int, size: Int) {
+      val surface = Surface.makeRasterN32Premul(size, size)
+      surface.canvas.drawPaint(Paint().apply { this.color = color })
+      file.writeBytes(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes)
+    }
+    write(0xFFFF0000.toInt(), 40)
+    val first = LiveImages.load(file.path)!!
+    // A rebuild writes a new picture to the same path.
+    write(0xFF0000FF.toInt(), 30)
+    file.setLastModified(file.lastModified() + 2000)
+    val second = LiveImages.load(file.path)!!
+    assertTrue(first !== second, "a changed file is read again")
+    assertEquals(30, second.width)
+    assertContentEquals(file.readBytes(), LiveImages.encodePng(second))
+    assertTrue(second === LiveImages.load(file.path), "and then kept")
+  }
+
+  @Test
   fun anotherFormatIsEncodedAsPng() {
     val jpeg =
       File.createTempFile("live-image", ".jpg").apply {

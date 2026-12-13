@@ -12,22 +12,33 @@ import org.jetbrains.skia.Image
 /**
  * The pictures a deck's canvases draw (`addbitmap`), each loaded once from the file refract names
  * and kept as the same [ImageBitmap], so a capture writes its bytes once and a slide change does
- * not see a new picture where the same one stays.
+ * not see a new picture where the same one stays. A file that changes (a rebuild replacing it) is
+ * read again.
  */
 object LiveImages {
-  private val loaded = HashMap<String, ImageBitmap?>()
+  private class Loaded(val stamp: Pair<Long, Long>, val image: ImageBitmap?)
+
+  private val loaded = HashMap<String, Loaded>()
   private val png = Collections.synchronizedMap(IdentityHashMap<ImageBitmap, ByteArray>())
 
   /** The picture at [path], or null when it is missing or not an image Skia reads. */
   @Synchronized
-  fun load(path: String): ImageBitmap? =
-    loaded.getOrPut(path) {
-      val bytes = File(path).takeIf { it.isFile }?.readBytes() ?: return@getOrPut null
-      runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()?.also {
-        // A PNG goes into the document as it is; anything else is encoded as one.
-        if (bytes.startsWith(PNG_MAGIC)) png[it] = bytes
+  fun load(path: String): ImageBitmap? {
+    val file = File(path)
+    val stamp = if (file.isFile) file.lastModified() to file.length() else -1L to -1L
+    loaded[path]?.takeIf { it.stamp == stamp }?.let { return it.image }
+    loaded[path]?.image?.let { png.remove(it) }
+    val bytes = if (file.isFile) file.readBytes() else null
+    val image =
+      bytes?.let { b ->
+        runCatching { Image.makeFromEncoded(b).toComposeImageBitmap() }.getOrNull()?.also {
+          // A PNG goes into the document as it is; anything else is encoded as one.
+          if (b.startsWith(PNG_MAGIC)) png[it] = b
+        }
       }
-    }
+    loaded[path] = Loaded(stamp, image)
+    return image
+  }
 
   /**
    * The captures' `encodePng`: a picture [load]ed from a PNG as its own bytes, any other encoded
