@@ -51,6 +51,14 @@ node that moves between two graph slides glides there while the edges cross-fade
 that only one slide has fades in or out. A graph refract morphs itself (a magic move under
 `--transitions`, or a `:: same` slide) settles on the slide it reaches.
 
+A slide's title is one element on every slide, whatever its words: the text that reads the title
+refract writes in the slide's header (`contentDescription`) takes the identity `title`, not its
+words. So the title moves from the middle of a section slide to the top of the next and cross-fades
+its words on the way, where it used to fade out in one place and in at another. A title draws its
+own lines and past its box (`overflow` visible), and from rc-players' fix for shared text (each
+copy keeps its own size while the box morphs) it stays whole in between; before that it is cut to
+each width the box passes.
+
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
 
 ![Deck 7→8 at 0, 0.2 and 0.3 s and settled: live mode (top), the edited variant with --live (bottom)](docs/graph-glide.png)
@@ -64,8 +72,6 @@ that only one slide has fades in or out. A graph refract morphs itself (a magic 
 
   ![Push transition and footer chrome: before, then after](docs/push-and-chrome.png)
 - `alignByBaseline` and anything else in the JSON that `LiveSlide` does not recognise.
-- Titles that change wording fade rather than morph. Identity is by value; refract's `:: same`
-  would be the authored way to say two elements are one.
 - Notes, the presenter view and the overview belong to the main player only.
 
 ## Variant: the transition written into the document

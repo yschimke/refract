@@ -17,6 +17,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
+import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.composeai.rccreation.compose.modifier.MaxExplicitComponentId
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.alpha
@@ -86,7 +87,8 @@ import kotlinx.serialization.json.floatOrNull
  * refract's graphs, its animated backgrounds and its images cut to rounded corners.
  *
  * Identity is what makes a slide change a morph rather than a cut. A text is the same element on
- * two slides when its value is ("the third `Bullet` on both"), and a canvas when it draws the same
+ * two slides when its value is ("the third `Bullet` on both"), the slides' titles are one element
+ * whatever their words, and a canvas is the same when it draws the same
  * commands (a bullet's dot); the n-th of equal elements on one slide is matched with the n-th on
  * the other. Each takes an explicit component id from that identity and a composition key, so the
  * id survives the element moving elsewhere in the tree. Containers are matched by their place.
@@ -95,8 +97,20 @@ import kotlinx.serialization.json.floatOrNull
 @RemoteComposable
 fun LiveSlide(document: JsonObject) {
   val root = slideTree(document) ?: return
-  Node(root, RemoteModifier, Identities(graphNodeLabels(root)))
+  Node(root, RemoteModifier, Identities(graphNodeLabels(root), slideTitle(document)))
 }
+
+/**
+ * The slide's title, as refract writes it in the document's header (`contentDescription`), or null
+ * when it has none (refract then writes `Slide N`).
+ */
+internal fun slideTitle(document: JsonObject): String? =
+  (document["header"] as? JsonObject)?.string("contentDescription")
+    ?.takeUnless { Regex("Slide \\d+").matches(it) }
+    ?.let(::titleText)
+
+/** A title as its text shows it: refract's `<br>` a line break, and no edge spaces. */
+private fun titleText(value: String): String = value.replace(Regex("<br\\s*/?>"), "\n").trim()
 
 /** Every graph node in [tree], its label by its box, to tell which node a glow outline is for. */
 internal fun graphNodeLabels(tree: JsonElement): Map<List<Float>, String> = buildMap {
@@ -425,7 +439,25 @@ val LiveProfile: Profile =
   }
 
 /** The occurrences of each identity on one slide, counted in composition order. */
-private class Identities(val nodeLabels: Map<List<Float>, String> = emptyMap()) {
+private class Identities(
+  val nodeLabels: Map<List<Float>, String> = emptyMap(),
+  private val title: String? = null,
+) {
+  private var titled = false
+
+  /**
+   * The identity of a text with [value]: the slide's title is `title` whatever its words, so the
+   * title of one slide and of the next are one element that morphs (the first text that reads
+   * it); any other text is its words.
+   */
+  fun text(value: String): String {
+    if (!titled && title != null && titleText(value) == title) {
+      titled = true
+      return next("title")
+    }
+    return next("text:$value")
+  }
+
   private val seen = HashMap<String, Int>()
 
   fun next(identity: String): String {
@@ -492,7 +524,11 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
       } ?: RemoteBox(modifier)
     "text" -> {
       val value = node.string("value").orEmpty()
-      val id = ids.next("text:$value")
+      val id = ids.text(value)
+      // The title morphs into the next slide's, other words at another width: its box takes every
+      // width in between, and a title wrapped or cut to it read as a third title. It keeps its own
+      // lines (refract reserves the title one line each) and draws past the box instead.
+      val title = id.startsWith("title#")
       key(id) {
         RemoteText(
           value.rs,
@@ -508,6 +544,8 @@ private fun Node(node: JsonObject, scoped: RemoteModifier, ids: Identities) {
               else -> null
             },
           textAlign = if (node.string("textAlign") == "center") RemoteTextAlign.Center else null,
+          overflow = if (title) RemoteTextOverflow.Visible else RemoteTextOverflow.Clip,
+          maxLines = if (title) value.trim().lines().size else Int.MAX_VALUE,
         )
       }
     }
