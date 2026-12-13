@@ -14,7 +14,10 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -41,6 +44,50 @@ class EditedTransitionRenderTest {
   @Test fun deck() = render("deck")
 
   @Test fun tutorial() = render("tutorial")
+
+  /**
+   * The deck's two graph slides composed live rather than compiled: each node is keyed by its
+   * label, so the edited document pairs them and they move. Strip: `edited/live-NN-MM.png`.
+   */
+  @Test
+  fun graphNodesMoveWhenComposedLive() {
+    val dir = File(root, "examples/deck")
+    if (!File(dir, "out/json").isDirectory) {
+      println("skipped: no $dir/out/json (python3 refract.py examples/deck --json)")
+      return
+    }
+    val deck = LiveDeck.load(dir)
+    val from = deck.slides.indexOfFirst { graphNodes(canvases(it)).isNotEmpty() }
+    val to = from + 1
+    assertTrue(from >= 0 && graphNodes(canvases(deck.slides[to])).isNotEmpty(), "two graph slides in a row")
+    val (a, b) = runBlocking { listOf(from, to).map { captureSlide(deck.slides[it], deck.width, deck.height) } }
+    val combined = combined(RcDocumentCodec.decode(a), RcDocumentCodec.decode(b))
+    val nodes = graphNodes(canvases(deck.slides[from])).map { it.label }.toSet() intersect
+      graphNodes(canvases(deck.slides[to])).map { it.label }.toSet()
+    // Each node both show, and its glow, at least.
+    assertTrue(combined.sharedElements.size >= 2 * nodes.size, "${combined.sharedElements.size} shared, ${nodes.size} nodes")
+    val frames = play(RcDocumentCodec.encode(combined.document), deck.width, deck.height, 49, switchAt = 6)
+    strip(frames, deck.width, deck.height, 0.2f, File(renderDir, "deck/edited/live-%02d-%02d.png".format(from + 1, to + 1)).apply { parentFile.mkdirs() })
+    assertTrue(difference(frames.last(), play(b, deck.width, deck.height, 49).last()) < 0.5, "settles on the slide reached")
+  }
+
+  /** Every canvas command in [slide], in order. */
+  private fun canvases(slide: JsonObject): JsonArray =
+    JsonArray(buildList {
+      fun walk(e: kotlinx.serialization.json.JsonElement) {
+        when (e) {
+          is JsonObject -> {
+            if (e["type"]?.jsonPrimitive?.content == "canvas" && graphNodes(e["commands"] as? JsonArray ?: JsonArray(emptyList())).isNotEmpty()) {
+              addAll(e["commands"] as JsonArray)
+            }
+            e.values.forEach(::walk)
+          }
+          is JsonArray -> e.forEach(::walk)
+          else -> {}
+        }
+      }
+      walk(slide)
+    })
 
   private fun render(name: String) {
     val out = File(root, "examples/$name/out")

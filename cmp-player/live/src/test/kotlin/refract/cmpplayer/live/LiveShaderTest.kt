@@ -102,7 +102,7 @@ class LiveShaderTest {
     val slide = JsonObject(mapOf("root" to json(canvas)))
     val document =
       runBlocking {
-        captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile) {
+        captureCommonRemoteDocument(RemoteCreationDisplayInfo(w, h, 160), profile = LiveProfile, encodePng = LiveImages.encodePng) {
           CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
         }
       }

@@ -1,6 +1,22 @@
 package refract.cmpplayer.live
 
+import androidx.compose.runtime.CompositionLocalProvider
+import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
+import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
+import ee.schimke.composeai.rccreation.compose.modifier.LocalKeyedComponentIds
+import ee.schimke.composeai.rccreation.compose.modifier.MaxExplicitComponentId
+import ee.schimke.composeai.rcplayer.edit.RcCombinedDocument
 import ee.schimke.composeai.rcplayer.edit.combineAsStates
+import ee.schimke.composeai.rcplayer.protocol.RcBoxLayout
+import ee.schimke.composeai.rcplayer.protocol.RcCanvasLayout
+import ee.schimke.composeai.rcplayer.protocol.RcColumnLayout
+import ee.schimke.composeai.rcplayer.protocol.RcCoreText
+import ee.schimke.composeai.rcplayer.protocol.RcFitBoxLayout
+import ee.schimke.composeai.rcplayer.protocol.RcFlowLayout
+import ee.schimke.composeai.rcplayer.protocol.RcImageLayout
+import ee.schimke.composeai.rcplayer.protocol.RcRowLayout
+import ee.schimke.composeai.rcplayer.protocol.RcTextLayout
+import kotlinx.serialization.json.JsonObject
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatExpression
@@ -30,8 +46,36 @@ fun editedTransition(from: ByteArray, to: ByteArray, selfPlaying: Boolean = fals
     }
   )
 
-fun editedTransition(from: RcDocument, to: RcDocument): RcDocument =
-  from.combineAsStates(to, stateName = STATE).document
+fun editedTransition(from: RcDocument, to: RcDocument): RcDocument = combined(from, to).document
+
+/**
+ * [from] and [to] combined: besides the text and images both show once, every component the two
+ * carry under the same explicit id is paired. Live mode's slides key each element
+ * ([stableId]: a graph's node by its label, a text by its words), so composed live
+ * ([captureSlide]) a node both slides show moves to its new place. json2rc's compile gives no
+ * explicit ids, so its slides pair by content only.
+ */
+internal fun combined(from: RcDocument, to: RcDocument): RcCombinedDocument {
+  val shared = keyedComponentIds(from).intersect(keyedComponentIds(to))
+  return from.combineAsStates(to, stateName = STATE, matches = shared.map { it to it })
+}
+
+/** The component ids [document] was given explicitly ([stableId]): at most [MaxExplicitComponentId]. */
+internal fun keyedComponentIds(document: RcDocument): Set<Int> =
+  document.operations.mapNotNullTo(HashSet()) { op ->
+    when (op) {
+      is RcBoxLayout -> op.componentId
+      is RcRowLayout -> op.componentId
+      is RcColumnLayout -> op.componentId
+      is RcFlowLayout -> op.componentId
+      is RcFitBoxLayout -> op.componentId
+      is RcCanvasLayout -> op.componentId
+      is RcImageLayout -> op.componentId
+      is RcTextLayout -> op.componentId
+      is RcCoreText -> op.componentId
+      else -> null
+    }?.takeIf { it <= MaxExplicitComponentId }
+  }
 
 /** The named value choosing [editedTransition]'s branch: 0 the slide left, 1 the slide reached. */
 const val EDITED_STATE = "USER:refractSlide"
@@ -79,3 +123,12 @@ private fun operator(code: Int) = RcFloatWord(OPERATOR or (OPERATOR_OFFSET + cod
 private const val REFERENCE = 0x7fc00000
 private const val OPERATOR = 0xff800000.toInt()
 private const val OPERATOR_OFFSET = 0x310000
+
+/**
+ * [slide] (refract's component JSON) composed live at [width]×[height], each element under its
+ * key's explicit id, as one document: the input [editedTransition] pairs by id.
+ */
+suspend fun captureSlide(slide: JsonObject, width: Int, height: Int): ByteArray =
+  captureCommonRemoteDocument(RemoteCreationDisplayInfo(width, height, 160), profile = LiveProfile, encodePng = LiveImages.encodePng) {
+    CompositionLocalProvider(LocalKeyedComponentIds provides true) { LiveSlide(slide) }
+  }

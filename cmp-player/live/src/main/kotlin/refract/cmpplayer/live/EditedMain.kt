@@ -25,6 +25,7 @@ import ee.schimke.composeai.rcplayer.compose.RcPlayerTheme
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -39,6 +40,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * opens it on the first and the host then switches it to the second, which the player animates.
  * Back is the same with the two slides the other way round.
  *
+ * With `--live` the slides are composed live from the deck's JSON (`refract.py <deck> --json`)
+ * instead ([captureSlide]): every element is keyed, so a graph node both slides show moves.
+ *
  * `→` / space forward, `←` back, `Home` / `End`, `Q` quits.
  */
 fun main(args: Array<String>) {
@@ -48,14 +52,25 @@ fun main(args: Array<String>) {
   val width = manifest["width"]!!.jsonPrimitive.content.toInt()
   val height = manifest["height"]!!.jsonPrimitive.content.toInt()
   // A slide that is only a video has its movie for a file: not a document, so not played here.
-  val slides =
+  val compiled =
     manifest["slides"]!!.jsonArray
       .map { File(out, it.jsonObject["file"]!!.jsonPrimitive.content) }
       .filter { it.name.endsWith(".rc") }
+  val live = if ("--live" in args) LiveDeck.load(path) else null
+  val cache = HashMap<Int, ByteArray>()
+  // A slide's document: its compile, or composed live once and kept.
+  fun slideBytes(i: Int): ByteArray =
+    synchronized(cache) {
+      cache.getOrPut(i) {
+        if (live == null) compiled[i].readBytes()
+        else runBlocking { captureSlide(live.slides[i], width, height) }
+      }
+    }
+  val count = live?.slides?.size ?: compiled.size
   application {
     var slide by remember { mutableIntStateOf(0) }
     // What is shown: a slide on its own, or a change written as one document.
-    var shown by remember { mutableStateOf(Shown(slides[0].readBytes(), switch = false)) }
+    var shown by remember { mutableStateOf(Shown(slideBytes(0), switch = false)) }
     var previous by remember { mutableIntStateOf(0) }
     LaunchedEffect(slide) {
       if (slide == previous) return@LaunchedEffect
@@ -63,25 +78,25 @@ fun main(args: Array<String>) {
       previous = slide
       shown =
         withContext(Dispatchers.IO) {
-          runCatching { Shown(editedTransition(slides[from].readBytes(), slides[slide].readBytes()), switch = true) }
-            .getOrElse { Shown(slides[slide].readBytes(), switch = false) }
+          runCatching { Shown(editedTransition(slideBytes(from), slideBytes(slide)), switch = true) }
+            .getOrElse { Shown(slideBytes(slide), switch = false) }
         }
     }
     Window(
       onCloseRequest = ::exitApplication,
-      title = "${path.name} — edited — ${slide + 1}/${slides.size}",
+      title = "${path.name} — edited${if (live != null) " live" else ""} — ${slide + 1}/$count",
       state = rememberWindowState(size = DpSize(1280.dp, 760.dp)),
       onKeyEvent = { event ->
         if (event.type != KeyEventType.KeyDown) return@Window false
         when (event.key) {
           Key.DirectionRight,
           Key.Spacebar,
-          Key.PageDown -> slide = (slide + 1).coerceAtMost(slides.lastIndex)
+          Key.PageDown -> slide = (slide + 1).coerceAtMost((count - 1))
           Key.DirectionLeft,
           Key.Backspace,
           Key.PageUp -> slide = (slide - 1).coerceAtLeast(0)
           Key.MoveHome -> slide = 0
-          Key.MoveEnd -> slide = slides.lastIndex
+          Key.MoveEnd -> slide = (count - 1)
           Key.Q,
           Key.Escape -> exitApplication()
           else -> return@Window false
