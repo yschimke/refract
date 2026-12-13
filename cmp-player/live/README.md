@@ -54,12 +54,13 @@ that only one slide has fades in or out. A graph refract morphs itself (a magic 
 A slide's title is one element on every slide, whatever its words: the text that reads the title
 refract writes in the slide's header (`contentDescription`) takes the identity `title`, not its
 words. So the title moves from the middle of a section slide to the top of the next and cross-fades
-its words on the way, where it used to fade out in one place and in at another. A title draws its
-own lines and past its box (`overflow` visible), and from rc-players' fix for shared text (each
-copy keeps its own size while the box morphs) it stays whole in between; before that it is cut to
-each width the box passes.
+its words on the way, where it used to fade out in one place and in at another. A title wraps as its
+column wraps it and draws past its box (`overflow` visible), and since rc-players 4.13.2 each copy
+keeps its own size while the box morphs
+([yschimke/rc-players#1159](https://github.com/yschimke/rc-players/pull/1159)), so it stays whole
+in between; before that it was cut to each width the box passed.
 
-![Deck 4→5, the title morphing: on rc-players 4.13 (top), and with the shared-text fix (bottom)](docs/title-morph.png)
+![Deck 4→5, the title morphing: on rc-players 4.13.1 (top), and on 4.13.2 (bottom)](docs/title-morph.png)
 
 ![The deck's two graph slides and a dashed one, live (left) beside json2rc's compile (right)](docs/live-graphs.png)
 
@@ -114,7 +115,7 @@ cd cmp-player && ./gradlew -Prefract.live :live:runEdited --args="../examples/de
 
 ![Edited transitions: 12→13, 9→10 self-playing, and 2→1](docs/edited-transitions.png)
 
-What it shows, on rc-players 4.13.0:
+What it shows, on rc-players 4.13.2:
 
 - Every change opens on the slide it leaves and settles on the slide it reaches, images included:
   24 in the deck, 16 in the tutorial. (Before 4.12.0 the slide reached lost its bitmaps, and
@@ -133,7 +134,7 @@ What it shows, on rc-players 4.13.0:
 
 ## Running it
 
-It uses rc-players from Maven Central: rc-player-compose 4.13.0, the main player's version, and
+It uses rc-players from Maven Central: rc-player-compose 4.13.2, the main player's version, and
 rc-creation-bridge and rc-player-edit 4.12.0, which has `RcVersionTransition`
 ([yschimke/rc-players#1148](https://github.com/yschimke/rc-players/pull/1148)). A release
 publishes only the modules that changed, so those two stay at the release that last changed

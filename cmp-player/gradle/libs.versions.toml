@@ -3,7 +3,7 @@ kotlin = "2.5.0"
 # rc-players' Compose UI is 1.12.2; the Compose plugin and its desktop runtime match it.
 compose = "1.12.2"
 # rc-players: the Compose Multiplatform Remote Compose player (RcComposePlayer).
-rc-players = "4.13.0"
+rc-players = "4.13.2"
 # rc-players releases publish only the modules that changed, so the live mode's creation and
 # edit modules stay at the release that last changed them. They take rc-player-compose at
 # rc-players' version above.
