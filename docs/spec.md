@@ -124,7 +124,7 @@ the slugs. It loses sections, notes flags and every kind of editing, not playbac
 
 Each slide is one component-JSON document, compiled by `json2rc` (the AndroidX
 RemoteCompose JSON format; the compiler is `json2rc/`) into the `.rc`. Players play the `.rc`.
-The JSON matters to tools that read `out/json/`, and to live mode (§5), which plays it directly.
+The JSON matters to tools that read `out/json/`, and to live mode (§5.1), which plays it directly.
 
 ### 3.1 Shape
 
@@ -161,7 +161,13 @@ The JSON matters to tools that read `out/json/`, and to live mode (§5), which p
 - **Code blocks** (the default `components` renderer in `highlight.py`) are a `column` of `row`s,
   one per line, each token a `text` with a monospace `fontFamily`. The `canvas` renderer draws the
   block as one canvas instead.
-- **Images** are embedded in the document; nothing refers to a file.
+- **Images** are files in the JSON and bytes in the `.rc`. refract writes an image as an
+  `addbitmap` command whose `image` is the file's absolute path (`images.render_image`), and
+  `json2rc` embeds the file's bytes into the `.rc`. So a compiled `.rc` is self-contained (the
+  C++ viewer only renders inline images), but a document in `out/json/` is not: it depends on
+  the deck's files staying where they were, which is why the build cache fingerprints every file
+  a document names (`buildcache.referenced_files`). Embedded documents and videos are the
+  exception in both forms: they stay files under `out/media/` (§3.2).
 
 ### 3.2 Custom components
 
